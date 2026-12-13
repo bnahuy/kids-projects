@@ -2,6 +2,8 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "mo-hinh-3d",
   "main": "src/worker.js",
+  // Gemini API chặn một số vùng (vd. Hồng Kông) → chạy Worker gần Singapore
+  "placement": { "region": "gcp:asia-southeast1" },
   "compatibility_date": "2025-09-01",
   "assets": { "directory": "./public", "binding": "ASSETS" },
   "ai": { "binding": "AI" },
@@ -11,7 +13,7 @@
     "CF_ACCOUNT_ID": "0c857ce5c1728e36f2cd452301fcf06c",
     "AI_GATEWAY_ID": "mo-hinh-3d",
     "GEMINI_IMAGE_MODEL": "gemini-3.1-flash-lite-image",
-    "GEMINI_DAILY_CAP": "40",
+    "GEMINI_DAILY_CAP": "10",
     "FLUX_DAILY_CAP": "70",
     "TURNSTILE_SITEKEY": "0x4AAAAAAGtaW4rAE00oCw8s"
   },
