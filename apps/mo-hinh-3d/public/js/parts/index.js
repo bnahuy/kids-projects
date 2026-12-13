@@ -36,14 +36,18 @@ function def(id, d) {
   REG[id] = { id, name: NAMES[id], row, cost: { flatMin: 5, netMin: 9 }, needs: [], ground: false, ...d };
 }
 
+// Các loại có sticker AI (nhân vật/cảnh vật dễ thương); nhà, núi, xe... vẫn là hình code vẽ.
+const STICKER_TYPES = new Set(['person', 'animal', 'flower', 'tree', 'bush', 'sun', 'moon', 'cloud', 'star', 'boat', 'coral', 'seaweed']);
+const stk = (id, o) => (STICKER_TYPES.has(id) && !o.noSticker ? { type: id, label: o.label, variant: o.variant } : null);
+
 /** Thẻ đứng + (mẫu Khó) thẻ có tab + chân đế lăng trụ. */
 function standeeDef(id, extra = {}) {
   const art = ART[id];
   def(id, {
-    flat: (o) => scalePiece({ ...standee(art(o), o), title: nm(id, o) }, o.s),
+    flat: (o) => scalePiece({ ...standee(art(o), o, { sticker: stk(id, o) }), title: nm(id, o) }, o.s),
     net: (o) => {
       const a = art(o);
-      const card = standee(a, o, { tabText: 'Dán keo', glue: true });
+      const card = standee(a, o, { tabText: 'Dán keo', glue: true, sticker: stk(id, o) });
       return [
         scalePiece({ ...card, title: nm(id, o) }, o.s),
         scalePiece(prismFoot(a.w, 'Chân đế ' + nm(id, o).toLowerCase()), o.s),
@@ -67,7 +71,7 @@ standeeDef('fence', { cost: { flatMin: 5, netMin: 8 } });
 for (const id of ['tree', 'bush', 'planet']) {
   const art = ART[id];
   def(id, {
-    flat: (o) => scalePiece({ ...standee(art(o), o), title: nm(id, o) }, o.s),
+    flat: (o) => scalePiece({ ...standee(art(o), o, { sticker: stk(id, o) }), title: nm(id, o) }, o.s),
     net: (o) => crossSlot(art(o), o, nm(id, o)).map((p) => scalePiece(p, o.s)),
     preview: (o) => art({ ...o, outline: false }),
     needs: ['clay'],
@@ -83,7 +87,7 @@ for (const id of ['tree', 'bush', 'planet']) {
 {
   const art = ART.cloud;
   def('cloud', {
-    flat: (o) => scalePiece({ ...standee(art(o), o), title: nm('cloud', o) }, o.s),
+    flat: (o) => scalePiece({ ...standee(art(o), o, { sticker: stk('cloud', o) }), title: nm('cloud', o) }, o.s),
     net: (o) => [scalePiece({ ...cardWithTab(art(o), o, 'Dán que kem'), title: nm('cloud', o) }, o.s)],
     preview: (o) => art({ ...o, outline: false }),
     needs: ['cotton', 'sticks'],

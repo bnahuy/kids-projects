@@ -1,12 +1,12 @@
 // Dựng thẻ đứng (mẫu Dễ) và các hình khai triển (mẫu Khó). Đơn vị mm.
-import { f, paint, rect, circ, path, text, wrapText, Net, CUT, FOLD, GROUND_COLORS, STROKE } from './kit.js';
+import { esc, f, paint, rect, circ, path, text, wrapText, Net, CUT, FOLD, GROUND_COLORS, STROKE } from './kit.js';
 import { shade } from './art.js';
 
 const CARD_BG = '#fffdf6';
 export const TAB = 12;
 
 /** Thẻ phẳng đứng: thẻ + tab "Gấp đế" ở dưới. */
-export function standee(a, o, { tabText = 'Gấp đế', glue = false } = {}) {
+export function standee(a, o, { tabText = 'Gấp đế', glue = false, sticker = null } = {}) {
   const { w, h } = a;
   const r = 3;
   const outline = `M${r},0 H${w - r} Q${w},0 ${w},${r} V${h + TAB} H0 V${r} Q0,0 ${r},0 Z`;
@@ -19,6 +19,12 @@ export function standee(a, o, { tabText = 'Gấp đế', glue = false } = {}) {
     `<path d="${outline}" fill="none" ${CUT}/>` +
     `<rect x="${f(w / 2 - tabText.length * 0.8)}" y="${h + TAB / 2 - 1.8}" width="${f(tabText.length * 1.6)}" height="3.6" rx=".8" fill="#fff" opacity=".9"/>` +
     text(w / 2, h + TAB / 2 + 1, tabText, { size: Math.min(3, w / (tabText.length * 0.62)), fill: '#555' });
+  if (sticker) {
+    // Client thay toàn bộ thẻ này bằng ảnh AI + đường cắt bám viền (public/js/sticker.js).
+    const at = (k, v) => (v ? ` data-${k}="${esc(v)}"` : '');
+    const wrap = `<g data-stk="${esc(sticker.type)}"${at('label', sticker.label)}${at('variant', sticker.variant)} data-bw="${f(w)}" data-bh="${f(h)}" data-tab="${TAB}" data-tab-text="${esc(tabText)}" data-glue="${glue ? 1 : 0}">`;
+    return { w, h: h + TAB, svg: wrap + svg + '</g>', sticker };
+  }
   return { w, h: h + TAB, svg };
 }
 

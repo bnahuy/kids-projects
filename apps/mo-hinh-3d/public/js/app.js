@@ -2,10 +2,11 @@ import { planFromText, sanitizePlan, EXAMPLES, MAX_INPUT } from './planner.js';
 import { buildVariants } from './variants.js';
 import { renderPreview } from './preview.js';
 import { sheetsHtml } from './sheet.js';
+import { upgradeStickers, fetchBlob, onQuotaExhausted, aiExhausted, QUOTA_NOTE } from './sticker.js';
 
 const $ = (id) => document.getElementById(id);
 const screens = ['home', 'loading', 'results'];
-const state = { plan: null, mode: { easy: 'color', hard: 'color' }, cache: {} };
+const state = { plan: null, mode: { easy: 'color', hard: 'color' }, cache: {}, pv: { easy: null, hard: null }, token: 0 };
 
 function show(name) {
   for (const s of screens) $('screen-' + s).hidden = s !== name;
@@ -57,7 +58,7 @@ function cardHtml(level) {
   return (
     `<article class="card ${level}" data-level="${level}">` +
     `<h3>${hard ? 'Mẫu Khó ⭐⭐⭐' : 'Mẫu Dễ ⭐'}</h3>` +
-    `<div class="pv">${renderPreview(v)}</div>` +
+    `<div class="pv${state.pv[level] || aiExhausted() ? '' : ' shimmer'}">${state.pv[level] ? `<img src="${state.pv[level]}" alt="Ảnh mô hình do AI vẽ">` : renderPreview(v)}</div>` +
     `<div class="meta"><span class="badge">⏱ khoảng ${mins} phút</span><span class="badge">📄 ${v.pages.length} tờ A4</span><span class="badge">${hard ? '📦 khối gấp 3D' : '🧍 thẻ phẳng đứng'}</span></div>` +
     `<div class="mode" role="group" aria-label="Cách in"><button type="button" data-mode="color" aria-pressed="${mode === 'color'}">🎨 In màu</button><button type="button" data-mode="outline" aria-pressed="${mode === 'outline'}">✏️ In nét để tô</button></div>` +
     `<details class="sec" open><summary>🧺 Đồ cần chuẩn bị</summary><ul class="mat">${mats}</ul></details>` +
@@ -68,11 +69,50 @@ function cardHtml(level) {
   );
 }
 
+function planParam(plan) {
+  const slim = {
+    title: plan.title, ground: plan.ground, sky: plan.sky,
+    items: plan.items.map((i) => ({ type: i.type, label: i.label, variant: i.variant, count: i.count })),
+  };
+  const bytes = new TextEncoder().encode(JSON.stringify(slim));
+  let bin = '';
+  bytes.forEach((b) => (bin += String.fromCharCode(b)));
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/** Ảnh xem trước bằng AI: tải lần lượt từng mẫu, SVG vẫn hiện trong lúc chờ. */
+async function loadPreviews() {
+  const token = state.token;
+  for (const level of ['easy', 'hard']) {
+    if (token !== state.token) return;
+    const r = await fetchBlob(`/api/img/preview?level=${level}&plan=${planParam(state.plan)}`);
+    if (token !== state.token) return;
+    const box = document.querySelector(`.card.${level} .pv`);
+    if (r) {
+      state.pv[level] = URL.createObjectURL(r.blob);
+      if (box) box.innerHTML = `<img src="${state.pv[level]}" alt="Ảnh mô hình do AI vẽ">`;
+    }
+    if (box) box.classList.remove('shimmer');
+  }
+}
+
+function showQuotaNote() {
+  for (const id of ['ai-note', 'print-ai-note']) {
+    const el = $(id);
+    if (el) {
+      el.textContent = '🎨 ' + QUOTA_NOTE;
+      el.hidden = false;
+    }
+  }
+  document.querySelectorAll('.pv.shimmer').forEach((n) => n.classList.remove('shimmer'));
+}
+
 function renderResults() {
   $('res-title').textContent = state.plan.title;
   $('res-src').textContent = state.plan.source === 'ai' ? '🤖 Mẫu được gợi ý bằng AI' : '📚 Mẫu được tạo từ gợi ý có sẵn';
   $('cards').innerHTML = cardHtml('easy') + cardHtml('hard');
   show('results');
+  loadPreviews();
 }
 
 function rerender(level) {
@@ -95,6 +135,10 @@ async function submit(text) {
   $('hint').textContent = '';
   show('loading');
   state.cache = {};
+  state.token++;
+  state.pv.easy && URL.revokeObjectURL(state.pv.easy);
+  state.pv.hard && URL.revokeObjectURL(state.pv.hard);
+  state.pv = { easy: null, hard: null };
   state.mode = { easy: 'color', hard: 'color' };
   state.plan = await getPlan(text);
   try {
@@ -113,6 +157,7 @@ function openPrint(level) {
   $('print-info').textContent = `${state.plan.title} • ${level === 'hard' ? 'Mẫu Khó' : 'Mẫu Dễ'} • ${v.pages.length} tờ A4`;
   const view = $('print-view');
   view.hidden = false;
+  upgradeStickers($('print-root'), { outline: v.outline }).catch((e) => console.warn(e));
   document.body.style.overflow = 'hidden';
   fitPrintZoom();
 }
@@ -128,6 +173,7 @@ function closePrint() {
 }
 
 function init() {
+  onQuotaExhausted(showQuotaNote);
   $('chips').innerHTML = EXAMPLES.map((e, i) => `<button type="button" class="chip" data-i="${i}">${e.emoji} ${e.text}</button>`).join('');
   $('chips').addEventListener('click', (e) => {
     const b = e.target.closest('.chip');

@@ -65,3 +65,10 @@ ol.steps li { margin: 6px 0; }
 .print-bar button:not(.go) { font: inherit; font-size: 17px; padding: 6px 12px; border: 3px solid var(--ink); border-radius: 14px; background: #fff; cursor: pointer; }
 .print-tip { color: #fff; text-align: center; margin: 10px 8px; font-size: 16px; }
 #print-root { display: flex; flex-direction: column; align-items: center; gap: 16px; zoom: var(--z, .5); }
+
+.card .pv img { display: block; width: 100%; height: auto; }
+.card .pv.shimmer { position: relative; }
+.card .pv.shimmer::after { content: ''; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255,255,255,.65) 50%, transparent 70%); background-size: 200% 100%; animation: shimmer 1.4s infinite linear; pointer-events: none; }
+@keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+.ai-note { font-size: 15px; background: #fff3c4; border-radius: 12px; padding: 6px 12px; margin: 0; }
+.print-tip.ai-note { color: var(--ink); width: fit-content; margin: 8px auto; }

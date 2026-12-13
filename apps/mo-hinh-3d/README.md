@@ -10,6 +10,10 @@ Bé gõ (hoặc nói) mô tả bài tập mô hình 3D, ví dụ "Vẻ đẹp tr
 - `POST /api/plan`: Workers AI (`@cf/meta/llama-3.1-8b-instruct-fast`, đổi qua biến `AI_MODEL`) chuyển mô tả thành "scene plan" JSON, có cache. Lỗi/hết quota/quá 8 giây thì dùng bộ so khớp từ khoá `public/js/planner.js` (chạy được hoàn toàn ở trình duyệt).
 - Toàn bộ phần vẽ SVG, xếp trang A4, thời gian, vật liệu nằm ở client: `public/js/parts/*`, `layout.js`, `variants.js`.
 
+## Hình AI (FLUX)
+
+Xem `SPEC-FLUX.md`. `GET /api/img/sticker` và `GET /api/img/preview` dùng `@cf/black-forest-labs/flux-2-klein-4b`, cache vĩnh viễn trong KV (binding `IMAGES`), tối đa 70 ảnh mới/ngày, 20 ảnh mới/giờ/IP; hết quota (lỗi 4006) trả 429 và trang tự dùng hình SVG. Client (`public/js/sticker.js`) tạo đường cắt bám viền từ ảnh nền trắng. Test không gọi AI thật (mock AI + KV).
+
 ## Chạy local
 
 ```bash

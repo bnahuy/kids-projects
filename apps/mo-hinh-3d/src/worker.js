@@ -1,4 +1,5 @@
 // Cloudflare Worker: phục vụ static assets + POST /api/plan (Workers AI, có cache và fallback).
+import { handleImage } from './images.js';
 import { sanitizePlan, planFromText, normalize, MAX_INPUT, TYPES, GROUNDS, SKIES } from '../public/js/planner.js';
 
 const DEFAULT_MODEL = '@cf/meta/llama-3.1-8b-instruct-fast';
@@ -102,6 +103,7 @@ export default {
       if (request.method !== 'POST') return json({ error: 'Dùng POST' }, 405, { allow: 'POST' });
       return handlePlan(request, env, ctx);
     }
+    if (url.pathname.startsWith('/api/img/')) return handleImage(request, env, url.pathname);
     if (url.pathname.startsWith('/api/')) return json({ error: 'Không tìm thấy' }, 404);
     return env.ASSETS.fetch(request);
   },
