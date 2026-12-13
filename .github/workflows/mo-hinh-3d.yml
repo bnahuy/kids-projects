@@ -1,0 +1,27 @@
+name: mo-hinh-3d CI
+
+# Chỉ CI (test + kiểm tra cấu hình). Deploy do Cloudflare Workers Builds (Git integration) đảm nhiệm.
+on:
+  push:
+    branches: [main]
+    paths: ['apps/mo-hinh-3d/**', '.github/workflows/mo-hinh-3d.yml']
+  pull_request:
+    paths: ['apps/mo-hinh-3d/**', '.github/workflows/mo-hinh-3d.yml']
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/mo-hinh-3d
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/mo-hinh-3d/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npx wrangler deploy --dry-run

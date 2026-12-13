@@ -1,0 +1,19 @@
+@page { size: A4; margin: 0; }
+.sheet { position: relative; width: 210mm; height: 297mm; background: #fff; overflow: hidden; box-shadow: 0 4px 20px rgba(0,0,0,.35); flex: none; font-family: 'Baloo 2', 'Nunito', 'Segoe UI', Arial, sans-serif; color: #222; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.sheet-svg { position: absolute; left: 0; top: 0; width: 210mm; height: 297mm; }
+.sheet-head { position: absolute; left: 0; top: 0; width: 210mm; height: 28mm; background: #fdeab5; text-align: center; padding: 4mm 8mm 0; box-sizing: border-box; }
+.sheet-head h1 { margin: 0; font-size: 7.4mm; line-height: 1.1; font-weight: 800; }
+.sheet-head h1.small { font-size: 5.6mm; }
+.sheet-head p { margin: 2.4mm 0 0; font-size: 3.7mm; font-weight: 600; }
+.sheet-head .legend { vertical-align: middle; }
+.sheet-foot { position: absolute; left: 0; right: 0; bottom: 3mm; text-align: center; font-size: 3mm; color: #777; }
+@media print {
+  html, body { background: #fff !important; margin: 0; padding: 0; }
+  body > #app { display: none !important; }
+  #print-view { position: static !important; background: #fff !important; overflow: visible !important; padding: 0 !important; }
+  #print-view[hidden] { display: none !important; }
+  .print-bar, .print-tip { display: none !important; }
+  #print-root { display: block !important; zoom: 1 !important; }
+  .sheet { box-shadow: none !important; break-after: page; page-break-after: always; margin: 0 !important; }
+  .sheet:last-child { break-after: auto; page-break-after: auto; }
+}

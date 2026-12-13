@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mô hình 3D cho bé</title>
+  <meta name="description" content="Tạo mẫu cắt dán mô hình 3D bằng giấy cho học sinh tiểu học: mẫu Dễ và mẫu Khó, in ra giấy A4.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8F%A0%3C/text%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&family=Nunito:wght@600;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="/css/print.css">
+</head>
+<body>
+  <div id="app">
+    <header class="top">
+      <a class="brand" href="/" id="brand">🏠 Mô hình 3D của bé</a>
+    </header>
+
+    <main id="screen-home" class="screen">
+      <h1>Con muốn làm mô hình gì? <span aria-hidden="true">🏠🌳</span></h1>
+      <p class="lead">Gõ hoặc nói ra ý của con, mình sẽ tạo mẫu cắt dán cho con!</p>
+      <form id="form" class="ask">
+        <div class="input-row">
+          <textarea id="q" rows="2" maxlength="300" placeholder="Ví dụ: Vẻ đẹp trong cuộc sống" aria-label="Mô tả mô hình"></textarea>
+          <button type="button" id="mic" class="mic" title="Nói cho mình nghe" aria-label="Nói" hidden>🎤</button>
+        </div>
+        <div class="chips" id="chips" aria-label="Gợi ý"></div>
+        <button class="go" type="submit" id="go">✨ Tạo mẫu cho con</button>
+        <p class="hint" id="hint" role="status"></p>
+      </form>
+      <details class="parents">
+        <summary>👪 Góc phụ huynh</summary>
+        <div>
+          <p>Con mô tả đề bài của cô giáo (ví dụ: "Vòng tuần hoàn của nước"), web sẽ tạo hai mẫu:</p>
+          <ul>
+            <li><b>Dễ ⭐</b>: thẻ phẳng đứng, 1 tờ A4, khoảng 30-45 phút.</li>
+            <li><b>Khó ⭐⭐⭐</b>: khối gấp 3D (nhà, núi, cây cài rãnh...), 2-3 tờ A4.</li>
+          </ul>
+          <p><b>Cách in:</b> chọn khổ A4, tỉ lệ <b>100% (Actual size)</b>, bỏ chọn "Fit to page / Vừa trang". Có thể in màu hoặc in nét để bé tự tô.</p>
+          <p>Nét liền = cắt, nét đứt = gấp, vùng gạch chéo = bôi keo. Bé dùng kéo và dao rọc giấy cần có người lớn giúp.</p>
+          <p>Web không lưu thông tin cá nhân và không cần đăng nhập.</p>
+        </div>
+      </details>
+    </main>
+
+    <main id="screen-loading" class="screen" hidden>
+      <div class="loading"><div class="bounce">🏗️</div><p>Đang vẽ mẫu cho con...</p></div>
+    </main>
+
+    <main id="screen-results" class="screen" hidden>
+      <div class="res-head">
+        <button class="back" id="back" type="button">← Làm mẫu khác</button>
+        <h2 id="res-title"></h2>
+        <p class="src" id="res-src"></p>
+      </div>
+      <div class="cards" id="cards"></div>
+    </main>
+  </div>
+
+  <div id="print-view" hidden>
+    <div class="print-bar">
+      <button type="button" id="print-back">← Quay lại</button>
+      <span id="print-info"></span>
+      <button type="button" id="print-go" class="go small">🖨️ In ngay</button>
+    </div>
+    <p class="print-tip">Khi in: chọn <b>A4</b>, tỉ lệ <b>100%</b> (không chọn "vừa trang").</p>
+    <div id="print-root"></div>
+  </div>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>
