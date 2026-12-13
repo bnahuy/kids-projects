@@ -1,0 +1,29 @@
+name: hoc-thuoc-bai CI
+
+# Chỉ CI (test + kiểm tra cấu hình). Deploy do Cloudflare Workers Builds đảm nhiệm.
+on:
+  push:
+    branches: [main]
+    paths: ['apps/hoc-thuoc-bai/**', '.github/workflows/hoc-thuoc-bai.yml']
+  pull_request:
+    paths: ['apps/hoc-thuoc-bai/**', '.github/workflows/hoc-thuoc-bai.yml']
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/hoc-thuoc-bai
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/hoc-thuoc-bai/package-lock.json
+      - run: npm ci
+      - run: npm test
+      # KV id placeholder không hợp lệ cho dry-run → thay bằng id giả chỉ trong CI
+      - run: sed -i 's/TODO_KV_ID/00000000000000000000000000000000/' wrangler.jsonc
+      - run: npx wrangler deploy --dry-run

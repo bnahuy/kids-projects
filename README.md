@@ -7,7 +7,8 @@ Các ứng dụng web nhỏ, miễn phí, mã nguồn mở (MIT) giúp phụ huy
 ```
 kids-projects/
 ├── apps/
-│   └── mo-hinh-3d/      # Tạo mẫu cắt dán mô hình 3D (Cloudflare Worker)
+│   ├── mo-hinh-3d/      # Tạo mẫu cắt dán mô hình 3D (Cloudflare Worker)
+│   └── hoc-thuoc-bai/   # Biến bài cô giao thành bộ học thuộc lòng (Cloudflare Worker)
 ├── .github/workflows/   # CI cho từng app (chỉ chạy khi app đó thay đổi)
 └── LICENSE
 ```
@@ -19,6 +20,7 @@ Mỗi app nằm độc lập trong `apps/<tên-app>/` với `package.json`, `wra
 | App | Mô tả | Địa chỉ |
 |---|---|---|
 | [mo-hinh-3d](apps/mo-hinh-3d) | Bé mô tả bài tập, web tạo mẫu cắt dán A4 (Dễ / Khó) | https://mo-hinh-3d.bnahuy.workers.dev |
+| [hoc-thuoc-bai](apps/hoc-thuoc-bai) | Dán/chụp bài cô giao → bộ học thuộc 5 bước, ôn cách quãng | https://hoc-thuoc-bai.bnahuy.workers.dev |
 
 ## Thêm app mới
 
