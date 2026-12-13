@@ -1,5 +1,6 @@
 // Xử lý ảnh sticker (nền trắng) thành mảnh cắt: đường cắt bám viền + tab "Gấp đế".
 // Phần thuần (mask, dilate, contour) chạy được trong Node để test; phần canvas chỉ chạy ở trình duyệt.
+import { ensureSession, NO_SESSION_NOTE } from './session.js';
 
 /** Mask nền không trắng: 1 = có hình. img = {data: RGBA, width, height}. */
 export function maskFromRGBA(img, { thr = 232 } = {}) {
@@ -318,15 +319,33 @@ function hash(s) {
 
 // ---------------------------------------------------------------- trình duyệt
 
-const quota = { exhausted: false, listeners: new Set(), newCount: 0 };
-export const MAX_NEW_PER_PASS = 6;
 export const QUOTA_NOTE = 'Hôm nay hết lượt vẽ hình AI, con dùng hình vẽ sẵn nhé';
+const quota = { exhausted: false, noSession: false, note: QUOTA_NOTE, listeners: new Set(), newCount: 0 };
+export const MAX_NEW_PER_PASS = 6;
 export const onQuotaExhausted = (fn) => quota.listeners.add(fn);
 export const aiExhausted = () => quota.exhausted;
-function markExhausted() {
+export const aiNote = () => quota.note;
+function markExhausted(note = QUOTA_NOTE) {
   if (quota.exhausted) return;
   quota.exhausted = true;
+  quota.note = note;
   quota.listeners.forEach((fn) => fn());
+}
+export function markNoSession() {
+  if (quota.noSession) return;
+  quota.noSession = true;
+  quota.note = NO_SESSION_NOTE;
+  quota.listeners.forEach((fn) => fn());
+}
+
+/** Nhà cung cấp ảnh đã dùng trong phiên làm việc này (gemini/flux). */
+const providers = new Set();
+const providerListeners = new Set();
+export const usedProviders = () => [...providers];
+export const onProvider = (fn) => providerListeners.add(fn);
+export function creditText(list = usedProviders()) {
+  const names = [list.includes('gemini') && 'Gemini', list.includes('flux') && 'FLUX'].filter(Boolean);
+  return names.length ? 'Hình vẽ bởi ' + names.join(' và ') : 'Hình vẽ sẵn';
 }
 
 export function stickerUrl(type, label, variant) {
@@ -336,18 +355,30 @@ export function stickerUrl(type, label, variant) {
   return '/api/img/sticker?' + q;
 }
 
-/** Tải ảnh từ API; trả {blob,isNew} hoặc null (lỗi/hết lượt -> dùng hình SVG). */
-export async function fetchBlob(url) {
+/** Tải ảnh từ API; trả {blob,isNew,provider} hoặc null (lỗi/hết lượt/chưa có phiên -> dùng hình SVG). */
+export async function fetchBlob(url, retried = false) {
   if (quota.exhausted) return null;
   try {
     const res = await fetch(url);
+    if (res.status === 401) {
+      // ảnh chưa có trong kho: cần phiên Turnstile. Thử lại đúng 1 lần.
+      if (retried || quota.noSession) return null;
+      if (await ensureSession({ force: true })) return fetchBlob(url, true);
+      markNoSession();
+      return null;
+    }
     if (res.status === 429) {
       const j = await res.json().catch(() => ({}));
-      if (j.code === 4006 || j.code === 'daily-cap') markExhausted();
+      if (j.code === 4006 || j.code === 'daily-cap' || j.code === 'session-cap') markExhausted();
       return null;
     }
     if (!res.ok) return null;
-    return { blob: await res.blob(), isNew: res.headers.get('x-cache') === 'MISS' };
+    const provider = res.headers.get('x-provider') || '';
+    if ((provider === 'gemini' || provider === 'flux') && !providers.has(provider)) {
+      providers.add(provider);
+      providerListeners.forEach((fn) => fn());
+    }
+    return { blob: await res.blob(), isNew: res.headers.get('x-cache') === 'MISS', provider };
   } catch {
     return null;
   }

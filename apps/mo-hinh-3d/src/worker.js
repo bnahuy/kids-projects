@@ -1,5 +1,6 @@
 // Cloudflare Worker: phục vụ static assets + POST /api/plan (Workers AI, có cache và fallback).
 import { handleImage } from './images.js';
+import { handleSession, handleConfig, gateAi } from './session.js';
 import { sanitizePlan, planFromText, normalize, MAX_INPUT, TYPES, GROUNDS, SKIES } from '../public/js/planner.js';
 
 const DEFAULT_MODEL = '@cf/meta/llama-3.1-8b-instruct-fast';
@@ -79,6 +80,10 @@ export async function handlePlan(request, env, ctx) {
     const hit = await caches.default.match(cacheKey);
     if (hit) return json(await hit.json(), 200, { 'x-cache': 'HIT' });
   }
+  if (env.AI) {
+    const gate = await gateAi(request, env);
+    if (gate.res) return gate.res;
+  }
   let plan;
   try {
     plan = await askAI(env, text);
@@ -103,6 +108,8 @@ export default {
       if (request.method !== 'POST') return json({ error: 'Dùng POST' }, 405, { allow: 'POST' });
       return handlePlan(request, env, ctx);
     }
+    if (url.pathname === '/api/session') return handleSession(request, env);
+    if (url.pathname === '/api/config') return handleConfig(env);
     if (url.pathname.startsWith('/api/img/')) return handleImage(request, env, url.pathname);
     if (url.pathname.startsWith('/api/')) return json({ error: 'Không tìm thấy' }, 404);
     return env.ASSETS.fetch(request);

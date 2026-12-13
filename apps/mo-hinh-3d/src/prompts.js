@@ -150,3 +150,20 @@ export async function previewKey(plan, level) {
   const h = await sha256Hex(JSON.stringify(normalizePlan(plan)));
   return `pre:v1:${h.slice(0, 40)}:${level === 'hard' ? 'hard' : 'easy'}`;
 }
+
+/** Khoá v2 có provider (ảnh Gemini và FLUX không lẫn nhau). */
+export const stickerKeyV2 = (provider, type, label, variant) => `stk:v2:${provider}:${slug(type)}:${slug(label || '')}:${slug(variant || 'default')}`;
+
+export async function previewKeyV2(provider, plan, level) {
+  const h = await sha256Hex(JSON.stringify(normalizePlan(plan)));
+  return `pre:v2:${provider}:${h.slice(0, 40)}:${level === 'hard' ? 'hard' : 'easy'}`;
+}
+
+/** Prompt cho Gemini: vẽ đúng phong cách ảnh tham chiếu (ảnh được đính kèm). */
+export function stickerPromptGemini(type, label, variant) {
+  return `Draw ${subjectFor(type, label, variant)} in exactly the same cute style as the reference image: same line weight, same flat pastel colors, same chibi proportions, same face style. ${STYLE}. Do not copy the characters of the reference, only its style.`;
+}
+
+export function previewPromptGemini(plan, level = 'easy') {
+  return `${previewPrompt(plan, level)}. Landscape 3:2 image.`;
+}

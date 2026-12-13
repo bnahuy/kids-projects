@@ -43,7 +43,7 @@ test('sticker: tạo mới, lưu KV, lần 2 từ cache không gọi AI', async 
   assert.equal(AI.calls[0].width, '512');
   assert.equal(AI.calls[0].height, '512');
   assert.match(AI.calls[0].prompt, /young Vietnamese mother/);
-  assert.ok(env.IMAGES.m.has('stk:v1:person:me:adult'));
+  assert.ok(env.IMAGES.m.has('stk:v2:flux:person:me:adult'));
   const r2 = await worker.fetch(get(stk), env, {});
   assert.equal(r2.status, 200);
   assert.equal(r2.headers.get('x-cache'), 'HIT');
@@ -98,7 +98,7 @@ test('lỗi 4006 -> 429, đặt cờ hết quota, các request sau không gọi 
 test('lỗi AI khác -> 502, không lưu cache', async () => {
   const env = { ASSETS: assets, AI: mockAI(() => { throw new Error('boom'); }), IMAGES: mockKV() };
   assert.equal((await worker.fetch(get(stk), env, {})).status, 502);
-  assert.equal(env.IMAGES.m.has('stk:v1:person:me:adult'), false);
+  assert.equal(env.IMAGES.m.has('stk:v2:flux:person:me:adult'), false);
 });
 
 test('AI trả rác (không phải ảnh) -> 502', async () => {
@@ -109,7 +109,7 @@ test('AI trả rác (không phải ảnh) -> 502', async () => {
 test('dừng ở 70 ảnh mới/ngày', async () => {
   const day = new Date().toISOString().slice(0, 10);
   const AI = mockAI();
-  const env = { ASSETS: assets, AI, IMAGES: mockKV({ ['quota:' + day]: String(LIMITS.dailyNew) }) };
+  const env = { ASSETS: assets, AI, IMAGES: mockKV({ ['quota:flux:' + day]: String(LIMITS.dailyNew) }) };
   const r = await worker.fetch(get(stk), env, {});
   assert.equal(r.status, 429);
   assert.equal(AI.calls.length, 0);
@@ -120,7 +120,7 @@ test('đếm quota khi tạo ảnh mới', async () => {
   const env = { ASSETS: assets, AI: mockAI(), IMAGES: mockKV() };
   await worker.fetch(get(stk), env, {});
   await worker.fetch(get('/api/img/sticker?type=tree'), env, {});
-  assert.equal(env.IMAGES.m.get('quota:' + day), '2');
+  assert.equal(env.IMAGES.m.get('quota:flux:' + day), '2');
 });
 
 test('rate limit 20 ảnh mới/giờ/IP (cache hit không tính)', async () => {

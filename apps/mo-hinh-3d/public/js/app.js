@@ -2,7 +2,8 @@ import { planFromText, sanitizePlan, EXAMPLES, MAX_INPUT } from './planner.js';
 import { buildVariants } from './variants.js';
 import { renderPreview } from './preview.js';
 import { sheetsHtml } from './sheet.js';
-import { upgradeStickers, fetchBlob, onQuotaExhausted, aiExhausted, QUOTA_NOTE } from './sticker.js';
+import { upgradeStickers, fetchBlob, onQuotaExhausted, aiExhausted, aiNote, onProvider, creditText, markNoSession } from './sticker.js';
+import { ensureSession } from './session.js';
 
 const $ = (id) => document.getElementById(id);
 const screens = ['home', 'loading', 'results'];
@@ -17,13 +18,11 @@ function show(name) {
 export async function getPlan(text) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 8000);
+  const post = () =>
+    fetch('/api/plan', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }), signal: ctrl.signal });
   try {
-    const res = await fetch('/api/plan', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ text }),
-      signal: ctrl.signal,
-    });
+    let res = await post();
+    if (res.status === 401 && (await ensureSession({ force: true }))) res = await post();
     if (!res.ok) throw new Error('http ' + res.status);
     const data = await res.json();
     const plan = sanitizePlan(data.plan);
@@ -100,11 +99,16 @@ function showQuotaNote() {
   for (const id of ['ai-note', 'print-ai-note']) {
     const el = $(id);
     if (el) {
-      el.textContent = '🎨 ' + QUOTA_NOTE;
+      el.textContent = '🎨 ' + aiNote();
       el.hidden = false;
     }
   }
   document.querySelectorAll('.pv.shimmer').forEach((n) => n.classList.remove('shimmer'));
+}
+
+function updateCredit() {
+  const el = $('ai-credit');
+  if (el) el.textContent = creditText();
 }
 
 function renderResults() {
@@ -112,6 +116,7 @@ function renderResults() {
   $('res-src').textContent = state.plan.source === 'ai' ? '🤖 Mẫu được gợi ý bằng AI' : '📚 Mẫu được tạo từ gợi ý có sẵn';
   $('cards').innerHTML = cardHtml('easy') + cardHtml('hard');
   show('results');
+  updateCredit();
   loadPreviews();
 }
 
@@ -140,9 +145,12 @@ async function submit(text) {
   state.pv.hard && URL.revokeObjectURL(state.pv.hard);
   state.pv = { easy: null, hard: null };
   state.mode = { easy: 'color', hard: 'color' };
+  // Turnstile chạy khi bé bấm "Tạo mẫu"; không tải được thì vẫn đi tiếp với hình vẽ sẵn/ảnh đã cache.
+  const sessionOk = await ensureSession();
   state.plan = await getPlan(text);
   try {
     renderResults();
+    if (!sessionOk) markNoSession();
     history.replaceState(null, '', '?q=' + encodeURIComponent(text));
   } catch (e) {
     console.error(e);
@@ -174,6 +182,7 @@ function closePrint() {
 
 function init() {
   onQuotaExhausted(showQuotaNote);
+  onProvider(updateCredit);
   $('chips').innerHTML = EXAMPLES.map((e, i) => `<button type="button" class="chip" data-i="${i}">${e.emoji} ${e.text}</button>`).join('');
   $('chips').addEventListener('click', (e) => {
     const b = e.target.closest('.chip');

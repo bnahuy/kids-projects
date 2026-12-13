@@ -72,3 +72,7 @@ ol.steps li { margin: 6px 0; }
 @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 .ai-note { font-size: 15px; background: #fff3c4; border-radius: 12px; padding: 6px 12px; margin: 0; }
 .print-tip.ai-note { color: var(--ink); width: fit-content; margin: 8px auto; }
+
+.credit { position: fixed; right: 10px; bottom: 6px; margin: 0; font-size: 11px; opacity: .65; z-index: 60; pointer-events: none; }
+.ts-box { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); z-index: 100; }
+@media print { .credit, .ts-box { display: none !important; } }

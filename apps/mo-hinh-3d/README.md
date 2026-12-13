@@ -14,6 +14,21 @@ Bé gõ (hoặc nói) mô tả bài tập mô hình 3D, ví dụ "Vẻ đẹp tr
 
 Xem `SPEC-FLUX.md`. `GET /api/img/sticker` và `GET /api/img/preview` dùng `@cf/black-forest-labs/flux-2-klein-4b`, cache vĩnh viễn trong KV (binding `IMAGES`), tối đa 70 ảnh mới/ngày, 20 ảnh mới/giờ/IP; hết quota (lỗi 4006) trả 429 và trang tự dùng hình SVG. Client (`public/js/sticker.js`) tạo đường cắt bám viền từ ảnh nền trắng. Test không gọi AI thật (mock AI + KV).
 
+## Gemini (Nano Banana) và chống lạm dụng
+
+Xem `SPEC-GEMINI.md`. Thứ tự vẽ: Gemini (nếu có `GEMINI_API_KEY`) -> FLUX -> hình SVG vẽ sẵn (API trả 429). Gemini gọi qua AI Gateway `mo-hinh-3d`, lỗi 5xx/mạng thì gọi thẳng Google một lần. Ảnh cache trong KV theo provider (`stk:v2:<provider>:...`, `pre:v2:<provider>:...`; ảnh FLUX cũ khoá v1 vẫn đọc được). Cap/ngày: `GEMINI_DAILY_CAP` (40), `FLUX_DAILY_CAP` (70); thêm 20 ảnh mới/giờ/IP và 12 ảnh mới/phiên.
+
+Chỉ khi phải gọi AI mới thì `/api/plan` và `/api/img/*` mới yêu cầu cookie phiên `mh3d_s` (Turnstile -> `POST /api/session`, HMAC, 2 giờ) và Origin/Referer cùng domain; ảnh đã cache phục vụ tự do. Không có `TURNSTILE_SECRET` (chạy local) thì bỏ qua các kiểm tra này. Nếu script Turnstile bị chặn, trang vẫn chạy với ảnh đã cache và hình vẽ sẵn, kèm một dòng thông báo.
+
+### Bật Gemini
+
+1. Lấy key ở https://aistudio.google.com/apikey.
+2. Giới hạn key chỉ cho **Generative Language API**, và đặt budget alert trong Google Cloud.
+3. Cloudflare Worker `mo-hinh-3d` -> Settings -> Variables and Secrets -> Add -> Type **Secret** -> tên `GEMINI_API_KEY`, dán key.
+4. Không commit key. Chạy local thì đặt trong `.dev.vars` (đã có trong `.gitignore`), ví dụ `GEMINI_API_KEY=...`.
+
+Chưa có key thì app chạy bình thường bằng FLUX.
+
 ## Chạy local
 
 ```bash

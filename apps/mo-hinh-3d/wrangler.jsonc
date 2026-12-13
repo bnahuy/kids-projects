@@ -6,6 +6,14 @@
   "assets": { "directory": "./public", "binding": "ASSETS" },
   "ai": { "binding": "AI" },
   "kv_namespaces": [{ "binding": "IMAGES", "id": "8cf887c99fae4c93bb1af9c7a162ace6" }],
-  "vars": { "AI_MODEL": "@cf/meta/llama-3.1-8b-instruct-fast" },
+  "vars": {
+    "AI_MODEL": "@cf/meta/llama-3.1-8b-instruct-fast",
+    "CF_ACCOUNT_ID": "0c857ce5c1728e36f2cd452301fcf06c",
+    "AI_GATEWAY_ID": "mo-hinh-3d",
+    "GEMINI_IMAGE_MODEL": "gemini-3.1-flash-lite-image",
+    "GEMINI_DAILY_CAP": "40",
+    "FLUX_DAILY_CAP": "70",
+    "TURNSTILE_SITEKEY": "0x4AAAAAAGtaW4rAE00oCw8s"
+  },
   "observability": { "enabled": true }
 }
