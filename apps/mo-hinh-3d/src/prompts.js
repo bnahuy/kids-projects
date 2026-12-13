@@ -2,7 +2,7 @@
 import { buildVariants } from '../public/js/variants.js';
 
 export const STYLE =
-  "cute kawaii children's picture book clip art, flat colors, simple rounded shapes, chibi proportions (big round head, small body), tiny dot eyes, rosy cheeks, happy smile, clean thin dark brown outline, soft pastel palette, minimal shading, centered, full body, isolated on pure white background, no text, no border, no shadow";
+  "kawaii clip art, flat pastel colors, chibi proportions, dot eyes, thin brown outline, full body, isolated on pure white background, no text, no border, no shadow";
 
 export const MODEL = '@cf/black-forest-labs/flux-2-klein-4b';
 
@@ -81,13 +81,18 @@ const TYPE_EN = {
   river: 'a winding blue river', lake: 'a round blue lake', road: 'a short winding road',
   custom: 'a cute object',
 };
+const TYPE_SHORT = {
+  house: 'house', school: 'school', tree: 'tree', bush: 'bush', flower: 'flower', mountain: 'mountain', cloud: 'cloud', sun: 'sun', moon: 'moon', star: 'star',
+  raindrop: 'raindrop', rain: 'rain cloud', arrow: 'arrow', boat: 'sailboat', car: 'car', bus: 'bus', traffic_light: 'traffic light', fence: 'picket fence',
+  planet: 'planet', coral: 'coral', seaweed: 'seaweed', river: 'river', lake: 'lake', road: 'road', custom: 'object',
+};
 const ANIMAL_EN = {
   cat: 'a cute cat sitting', dog: 'a cute puppy standing', bird: 'a cute little bird', fish: 'a cute round fish', chicken: 'a cute little chicken',
 };
 
 const ADULT_OUTFIT = {
-  mother: 'a young Vietnamese mother with black hair tied in a bun, pink sweater and trousers',
-  father: 'a young Vietnamese father with short black hair, blue shirt and trousers',
+  mother: 'a young Vietnamese mother with black hair in a bun, pink sweater',
+  father: 'a young Vietnamese father with short black hair, blue shirt',
 };
 
 /** Mô tả chủ thể (tiếng Anh) cho sticker. */
@@ -96,10 +101,10 @@ export function subjectFor(type, label, variant) {
   if (type === 'person') {
     if (variant === 'child') {
       const girl = /girl/.test(en);
-      return `a happy Vietnamese ${girl ? 'little girl' : en === 'little boy' ? 'little boy' : 'child about 8 years old'} with black hair, smiling cheerfully, wearing bright casual clothes, standing`;
+      return `a happy Vietnamese ${girl ? 'little girl' : en === 'little boy' ? 'little boy' : 'child'} with black hair, bright clothes, standing`;
     }
-    if (ADULT_OUTFIT[en]) return ADULT_OUTFIT[en] + ', smiling, standing';
-    return `a young cheerful Vietnamese adult${en ? ' (' + en + ')' : ''} with black hair, smiling, wearing casual clothes, standing`;
+    if (ADULT_OUTFIT[en]) return ADULT_OUTFIT[en] + ', standing';
+    return `a young Vietnamese adult${en ? ' (' + en + ')' : ''} with black hair, standing`;
   }
   if (type === 'animal') return ANIMAL_EN[variant] || (en ? `a cute ${en}` : 'a cute animal');
   const base = TYPE_EN[type] || TYPE_EN.custom;
@@ -123,21 +128,18 @@ export function normalizePlan(plan) {
   return { ground: plan?.ground || 'grass', sky: plan?.sky || 'day', items };
 }
 
+const PERSON_SHORT = { child: 'Vietnamese child', adult: 'Vietnamese adult' };
+
 export function previewPrompt(plan, level = 'easy') {
   const p = normalizePlan(plan);
   const names = p.items.map((it) => {
-    const s = it.type === 'person' || it.type === 'animal' ? subjectFor(it.type, it.label, it.variant) : labelToEnglish(it.label) || TYPE_EN[it.type] || it.type;
-    return (it.count > 1 ? `${it.count} x ` : '') + s.replace(/, standing$/, '');
+    const en = labelToEnglish(it.label);
+    const s = it.type === 'person' ? en || PERSON_SHORT[it.variant] || 'person' : it.type === 'animal' ? en || it.variant || 'animal' : en || TYPE_SHORT[it.type] || it.type;
+    return (it.count > 1 ? `${it.count} x ` : '') + s;
   });
   const ground = { grass: 'green grass', water: 'blue water', sand: 'sand', snow: 'white snow', road: 'grey road', space: 'dark starry space', sea: 'blue sea' }[p.ground] || 'green grass';
-  const how = level === 'hard'
-    ? 'folded 3D paper boxes and pyramids with a painted paper backdrop'
-    : 'flat standing paper cut-outs with fold-over feet';
-  return (
-    `photo of a cute children's paper craft 3D diorama on a classroom wooden desk, made by a 4th grader, ${how}, ` +
-    `colored paper and crayons, ground made of ${ground}, containing: ${names.join('; ')}, ` +
-    'bright natural light, shallow depth of field, no text, no letters, no people in the photo'
-  );
+  const how = level === 'hard' ? 'folded 3D paper boxes, painted backdrop' : 'flat standing paper cut-outs';
+  return `photo of a cute children's paper craft 3D diorama on a classroom wooden desk, made by a 4th grader, ${how}, ${ground} base, containing: ${names.join('; ')}. Bright light, no text, no people.`;
 }
 
 async function sha256Hex(s) {
@@ -162,7 +164,7 @@ export async function previewKeyV2(provider, plan, level) {
 
 /** Prompt cho Gemini: vẽ đúng phong cách ảnh tham chiếu (ảnh được đính kèm). */
 export function stickerPromptGemini(type, label, variant) {
-  return `Draw ${subjectFor(type, label, variant)} in exactly the same cute style as the reference image: same line weight, same flat pastel colors, same chibi proportions, same face style. ${STYLE}. Do not copy the characters of the reference, only its style.`;
+  return `Draw ${subjectFor(type, label, variant)} in exactly the same cute style as the reference image (style only), full body, isolated on pure white background, no text, no border, no shadow.`;
 }
 
 export function previewPromptGemini(plan, level = 'easy') {
@@ -173,11 +175,11 @@ export function previewPromptGemini(plan, level = 'easy') {
 
 const FOLDED = new Set(['house', 'school', 'mountain', 'car', 'bus', 'boat', 'traffic_light']);
 
-/** Khoá cache trang sheet: gồm cả title (chữ in trên trang) nên khác previewKey. */
+/** Khoá cache trang sheet: gồm cả title (chữ in trên trang) nên khác previewKey. v2 = prompt rút gọn (V5). */
 export async function sheetKey(plan, level, page) {
   const p = normalizePlan(plan);
   const h = await sha256Hex(JSON.stringify({ title: String(plan?.title || ''), ...p }));
-  return `sheet:v1:gemini:${h.slice(0, 40)}:${level === 'hard' ? 'hard' : 'easy'}:${page === 2 ? 2 : 1}`;
+  return `sheet:v2:gemini:${h.slice(0, 40)}:${level === 'hard' ? 'hard' : 'easy'}:${page === 2 ? 2 : 1}`;
 }
 
 const q = (s) => String(s).replace(/["\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -193,41 +195,34 @@ export function sheetPieces(plan, level, page = 1) {
   return list.sort((x, y) => x.num - y.num).map((pc) => q(pc.title));
 }
 
+const BASE_EN = {
+  grass: 'grass green with a brown path', water: 'sea blue', sea: 'sea blue', sand: 'sand yellow', snow: 'white-blue', road: 'grey with white road markings', space: 'dark blue with stars',
+};
+
 export function sheetPrompt(plan, level = 'easy', page = 1) {
   const hard = level === 'hard';
   const pg = hard && page === 2 ? 2 : 1;
   const title = q(String(plan?.title || 'Mô hình của em')).toUpperCase();
   const labels = sheetPieces(plan, level, pg);
   const types = new Set((plan?.items || []).map((i) => i.type));
-  const out = [];
+  const base = BASE_EN[normalizePlan(plan).ground] || BASE_EN.grass;
+  const sign = 'Name sign "BIỂN TÊN" drawn exactly once: tent card with only the title and "Lớp: ......".';
+  const out = ['A4 portrait paper-craft cut-out sheet, layout like the reference image, kawaii flat pastel, white background, black outlines, 8mm margins.'];
   out.push(
-    'A printable A4 portrait paper-craft cut-out template sheet for Vietnamese 4th-grade students, same layout style as the first reference image, characters drawn in the cute style of the second reference image. ' +
-    'Do not copy the exact content of the reference images, only the layout style and the drawing style.'
+    `- Header: pale yellow band, exact title "MẪU CẮT DÁN MÔ HÌNH 3D: ${title}", subtitle "Cắt theo nét liền —, Gấp theo nét đứt - - -, Bôi keo dán". Correct diacritics; no other text.`
   );
-  out.push(
-    `Top of the page: a full-width pale yellow header band containing the exact title "MẪU CẮT DÁN MÔ HÌNH 3D: ${title}" and, under it, the subtitle "Cắt theo nét liền —, Gấp theo nét đứt - - -, Bôi keo dán". ` +
-    'Render all Vietnamese text exactly as written, with correct diacritics. Use no other text except the labels listed here.'
-  );
-  out.push(`Page ${pg} of ${hard ? 2 : 1}. Numbered parts, each with its exact Vietnamese label in capital letters: ${labels.map((l) => `"${l}"`).join(', ')}.`);
+  out.push(`- Page ${pg}/${hard ? 2 : 1}, numbered parts with exact labels: ${labels.map((l) => `"${l}"`).join(', ')}. Draw only these parts.`);
   if (!hard) {
     out.push(
-      'Every detail is a flat standing card: the drawing cut out with a thin white outline that follows its shape (sticker style), with a small fold tab at its feet labelled "Gấp đế". ' +
-      'The base (mô hình đế) is a plain rectangle with labelled placement boxes "Vị trí dán ..." for each detail. The name sign "BIỂN TÊN" is a small tent card showing the title and "Lớp: ......". Include a small legend box titled "Ký hiệu" explaining the solid cut line, dashed fold line and glue area.'
+      `- Every standing detail incl. houses: flat card, white sticker outline, fold tab "Gấp đế". Base: plain rectangle, ${base}, with boxes "Vị trí dán ...". ${sign} Legend "Ký hiệu": solid=cut, dashed=fold, hatched=glue.`
     );
   } else if (pg === 1) {
     out.push(
-      'This page has the base (đế mô hình), the painted backdrop (phông nền) and the folded 3D pieces drawn as flat nets with dashed fold lines, solid cut lines and glue tabs labelled "Dán keo": ' +
-      'a house is a box net (four connected walls with triangular gable ends) plus a roof net of two rectangles with tabs; a mountain is a pyramid net; a vehicle is a box net. ' +
-      'Include a small legend box titled "Ký hiệu" (solid line = cut, dashed line = fold, hatched = glue).'
+      `- Flat nets: base (${base}), backdrop, house box + roof, pyramid mountain, vehicle box; dashed folds, solid cuts, tabs "Dán keo". Legend "Ký hiệu": solid=cut, dashed=fold, hatched=glue.`
     );
   } else {
-    out.push(
-      'This page has the characters, trees, flowers and animals as flat standing cards with a white sticker outline and a fold tab labelled "Gấp đế", plus the name sign "BIỂN TÊN" as a tent card showing the title and "Lớp: ......".'
-    );
+    out.push(`- Standing cards (white sticker outline), fold tab "Gấp đế". ${sign}`);
   }
-  if (types.has('custom')) out.push('Items that are not standard objects must still be drawn as a cute illustration matching their label; never leave an empty frame or a "draw it yourself" box.');
-  out.push(
-    'Bright pastel colors, white paper background, clear black outlines, no drop shadows, no watermark, no signature. Keep every element fully inside the page with at least 8mm margins. Portrait A4 proportions.'
-  );
+  if (types.has('custom')) out.push('- Unknown objects: a cute illustration of the label, never an empty frame.');
   return out.join('\n');
 }

@@ -5,6 +5,7 @@ import { runFlux, seedOf, isQuotaError } from './providers/flux.js';
 import { runGemini, isGeminiQuota, DEFAULT_SHEET_MODEL, DEFAULT_SHEET_ASPECT, SHEET_TIMEOUT_MS } from './providers/gemini.js';
 import { bytesToB64 } from './providers/common.js';
 import { gateAi } from './session.js';
+import { recordGallery, ensureGallery, whichKey, loadGalleryPlan } from './gallery.js';
 
 export const LIMITS = { dailyNew: 70, geminiDaily: 40, perIpHour: 20, perSession: 12, quotaTtl: 172800 };
 export { isQuotaError };
@@ -23,9 +24,12 @@ async function counter(kv, key) {
   return parseInt((await kv.get(key)) || '0', 10) || 0;
 }
 
-function imageResponse(bytes, ct, provider, hit) {
+function imageResponse(bytes, ct, provider, hit, quota = null) {
   return new Response(bytes, {
-    headers: { 'content-type': ct, 'cache-control': 'public, max-age=31536000, immutable', 'x-cache': hit ? 'HIT' : 'MISS', 'x-provider': provider },
+    headers: {
+      'content-type': ct, 'cache-control': 'public, max-age=31536000, immutable', 'x-cache': hit ? 'HIT' : 'MISS', 'x-provider': provider,
+      ...(quota ? { 'x-quota-used': String(quota.used), 'x-quota-cap': String(quota.cap) } : {}),
+    },
   });
 }
 
@@ -52,13 +56,10 @@ async function loadAsset(env, request, path, mime) {
   }
 }
 const loadRef = (env, request) => loadAsset(env, request, '/assets/style-ref.png', 'image/png');
-/** Ảnh tham chiếu trang A4 (đã thu nhỏ sẵn <=1024px): bố cục trang + phong cách nhân vật. */
+/** Ảnh tham chiếu trang A4 (V5: chỉ 1 ảnh, <=640px) cho bố cục trang; phong cách đã nằm trong prompt. */
 const loadSheetRefs = async (env, request) => {
-  const r = await Promise.all([
-    loadAsset(env, request, '/assets/teacher-sheet-ref-sm.jpg', 'image/jpeg'),
-    loadAsset(env, request, '/assets/style-ref-sm.jpg', 'image/jpeg'),
-  ]);
-  return r.filter(Boolean);
+  const r = await loadAsset(env, request, '/assets/teacher-sheet-ref-sm.jpg', 'image/jpeg');
+  return r ? [r] : [];
 };
 export const _resetRefCache = () => refCache.clear();
 
@@ -124,7 +125,8 @@ export async function getOrCreate(env, request, spec, now = new Date()) {
       const refs = g.refs ? await loadSheetRefs(env, request) : g.ref ? await loadRef(env, request) : null;
       const out = await runGemini(env, g.prompt, refs, fetch, { model: g.model, aspectRatio: g.aspectRatio, timeoutMs: g.timeoutMs });
       await kv.put(g.key, out.bytes, { metadata: { ct: out.ct } });
-      return imageResponse(out.bytes, out.ct, 'gemini', false);
+      if (spec.onSaved) await spec.onSaved();
+      return imageResponse(out.bytes, out.ct, 'gemini', false, { used: used + 1, cap: gemCap });
     } catch (e) {
       console.warn('gemini failed:', e?.message);
       const quotaHit = isGeminiQuota(e);
@@ -154,7 +156,8 @@ export async function getOrCreate(env, request, spec, now = new Date()) {
     return err(502, 'Không vẽ được hình', { code: 'ai-error' });
   }
   await kv.put(spec.flux.key, out.bytes, { metadata: { ct: out.ct } });
-  return imageResponse(out.bytes, out.ct, 'flux', false);
+  if (spec.onSaved) await spec.onSaved();
+  return imageResponse(out.bytes, out.ct, 'flux', false, { used: fused + 1, cap: fluxCap });
 }
 
 export async function handleSticker(request, env) {
@@ -189,15 +192,20 @@ export async function handlePreview(request, env) {
   const u = new URL(request.url);
   const level = u.searchParams.get('level') === 'hard' ? 'hard' : u.searchParams.get('level') === 'easy' ? 'easy' : null;
   if (!level) return err(400, 'level phải là easy hoặc hard');
-  const plan = decodePlanParam(u.searchParams.get('plan'));
+  // ?id=<mẫu có sẵn> (thumbnail trang chủ) hoặc ?plan=<base64>
+  const gid = u.searchParams.get('id');
+  const plan = gid ? (await loadGalleryPlan(env, gid))?.plan : decodePlanParam(u.searchParams.get('plan'));
   if (!plan) return err(400, 'plan không hợp lệ');
   const fluxKey = await previewKeyV2('flux', plan, level);
-  return getOrCreate(env, request, {
+  const res = await getOrCreate(env, request, {
+    onSaved: () => recordGallery(env, plan, whichKey('preview', level)),
     width: 768,
     height: 512,
     flux: { key: fluxKey, keys: [fluxKey, await previewKey(plan, level)], prompt: previewPrompt(plan, level) },
     gemini: { key: await previewKeyV2('gemini', plan, level), prompt: previewPromptGemini(plan, level), ref: false },
   });
+  if (!gid && res.status === 200 && res.headers.get('x-cache') === 'HIT') await ensureGallery(env, plan, whichKey('preview', level));
+  return res;
 }
 
 export async function handleSheet(request, env) {
@@ -209,6 +217,7 @@ export async function handleSheet(request, env) {
   const plan = decodePlanParam(u.searchParams.get('plan'));
   if (!plan) return err(400, 'plan không hợp lệ');
   const res = await getOrCreate(env, request, {
+    onSaved: () => recordGallery(env, plan, whichKey('sheet', level, page)),
     geminiOnly: true,
     regen: u.searchParams.get('regen') === '1',
     gemini: {

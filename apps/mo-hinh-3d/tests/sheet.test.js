@@ -47,9 +47,9 @@ test('sheetPrompt: có tiêu đề, phụ đề, nhãn đánh số; easy khác h
   assert.match(easy, /Gấp đế/);
   assert.match(easy, /Ký hiệu/);
   assert.match(easy, /Lớp: \.\.\.\.\.\./);
-  assert.match(easy, /correct diacritics/);
-  assert.match(easy, /first reference image/);
-  assert.match(easy, /never leave an empty frame/);
+  assert.match(easy, /correct diacritics/i);
+  assert.match(easy, /reference image/);
+  assert.match(easy, /never an empty frame/);
   const h1 = sheetPrompt(plan, 'hard', 1);
   const h2 = sheetPrompt(plan, 'hard', 2);
   assert.notEqual(h1, easy);
@@ -66,7 +66,7 @@ test('sheetPrompt: có tiêu đề, phụ đề, nhãn đánh số; easy khác h
 
 test('sheetKey: theo title/level/page', async () => {
   const k = await sheetKey(plan, 'hard', 2);
-  assert.match(k, /^sheet:v1:gemini:[0-9a-f]{40}:hard:2$/);
+  assert.match(k, /^sheet:v2:gemini:[0-9a-f]{40}:hard:2$/);
   assert.notEqual(k, await sheetKey({ ...plan, title: 'Khác' }, 'hard', 2));
   assert.notEqual(k, await sheetKey(plan, 'easy', 1));
 });
@@ -103,7 +103,7 @@ test('runGemini: API từ chối imageConfig (400) -> thử lại không có ima
   assert.equal(bodies[1].generationConfig.imageConfig, undefined);
 });
 
-test('route sheet: model sheet, 2 ảnh ref, aspectRatio, lưu cache, lần 2 HIT', async (t) => {
+test('route sheet: model sheet, 1 ảnh ref, aspectRatio, lưu cache, lần 2 HIT', async (t) => {
   _resetRefCache();
   const calls = stubFetch(t, () => okGemini());
   const e = env();
@@ -115,10 +115,10 @@ test('route sheet: model sheet, 2 ảnh ref, aspectRatio, lưu cache, lần 2 HI
   assert.equal(calls.length, 1);
   assert.match(calls[0].url, /models\/sheet-model:generateContent/);
   const body = JSON.parse(calls[0].init.body);
-  assert.equal(body.contents[0].parts.length, 3);
+  assert.equal(body.contents[0].parts.length, 2);
   assert.match(body.contents[0].parts[0].text, /MẪU CẮT DÁN MÔ HÌNH 3D: AN TOÀN GIAO THÔNG/);
   assert.equal(body.generationConfig.imageConfig.aspectRatio, '2:3');
-  assert.ok([...e.IMAGES.m.keys()].some((k) => /^sheet:v1:gemini:[0-9a-f]{40}:hard:1$/.test(k)));
+  assert.ok([...e.IMAGES.m.keys()].some((k) => /^sheet:v2:gemini:[0-9a-f]{40}:hard:1$/.test(k)));
   assert.equal(e.IMAGES.m.get('quota:gemini:' + new Date().toISOString().slice(0, 10)), '1');
   const r2 = await worker.fetch(get(path()), e, {});
   assert.equal(r2.headers.get('x-cache'), 'HIT');

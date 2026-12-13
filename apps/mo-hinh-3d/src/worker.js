@@ -1,5 +1,6 @@
 // Cloudflare Worker: phục vụ static assets + POST /api/plan (Workers AI, có cache và fallback).
 import { handleImage } from './images.js';
+import { handleUsage, handleGallery } from './gallery.js';
 import { handleSession, handleConfig, gateAi } from './session.js';
 import { sanitizePlan, planFromText, normalize, MAX_INPUT, TYPES, GROUNDS, SKIES } from '../public/js/planner.js';
 
@@ -109,6 +110,8 @@ export default {
       return handlePlan(request, env, ctx);
     }
     if (url.pathname === '/api/session') return handleSession(request, env);
+    if (url.pathname === '/api/usage') return handleUsage(env);
+    if (url.pathname === '/api/gallery' || url.pathname.startsWith('/api/gallery/')) return handleGallery(request, env, url.pathname);
     if (url.pathname === '/api/config') return handleConfig(env);
     if (url.pathname.startsWith('/api/img/')) return handleImage(request, env, url.pathname);
     if (url.pathname.startsWith('/api/')) return json({ error: 'Không tìm thấy' }, 404);

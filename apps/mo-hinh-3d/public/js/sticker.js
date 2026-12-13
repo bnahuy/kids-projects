@@ -341,6 +341,9 @@ export function markNoSession() {
 /** Nhà cung cấp ảnh đã dùng trong phiên làm việc này (gemini/flux). */
 const providers = new Set();
 const providerListeners = new Set();
+const usageListeners = new Set();
+/** fn(provider, used, cap) khi một ảnh mới về (header x-quota-used). */
+export const onUsage = (fn) => usageListeners.add(fn);
 export const usedProviders = () => [...providers];
 export const onProvider = (fn) => providerListeners.add(fn);
 export function creditText(list = usedProviders()) {
@@ -378,6 +381,8 @@ export async function fetchBlob(url, retried = false) {
       providers.add(provider);
       providerListeners.forEach((fn) => fn());
     }
+    const qu = parseInt(res.headers.get('x-quota-used') || '', 10);
+    if (Number.isFinite(qu)) usageListeners.forEach((fn) => fn(provider, qu, parseInt(res.headers.get('x-quota-cap') || '', 10)));
     return { blob: await res.blob(), isNew: res.headers.get('x-cache') === 'MISS', provider };
   } catch {
     return null;

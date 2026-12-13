@@ -3,12 +3,15 @@ import { buildVariants } from './variants.js';
 import { renderPreview } from './preview.js';
 import { sheetsHtml } from './sheet.js';
 import { SHEET_FALLBACK_NOTE, aiPageCount, loadSheet, sheetToOutline, skeletonHtml, aiSheetHtml } from './sheetai.js';
-import { upgradeStickers, fetchBlob, onQuotaExhausted, aiExhausted, aiNote, onProvider, creditText, markNoSession } from './sticker.js';
+import { upgradeStickers, fetchBlob, onQuotaExhausted, aiExhausted, aiNote, onUsage, markNoSession } from './sticker.js';
+import { lazyOnVisible } from './lazy.js';
+import { usageView, mergeQuota } from './usage.js';
+import { galleryHtml, findGalleryMatch } from './gallery.js';
 import { ensureSession } from './session.js';
 
 const $ = (id) => document.getElementById(id);
 const screens = ['home', 'loading', 'results'];
-const state = { plan: null, mode: { easy: 'color', hard: 'color' }, cache: {}, pv: { easy: null, hard: null }, token: 0, sheets: {}, sheetFail: {}, print: 0 };
+const state = { pageFail: {}, drawing: {}, plan: null, mode: { easy: 'color', hard: 'color' }, cache: {}, pv: { easy: null, hard: null }, token: 0, sheets: {}, sheetFail: {}, print: 0, gallery: [], has: null, usage: null };
 
 function show(name) {
   for (const s of screens) $('screen-' + s).hidden = s !== name;
@@ -51,6 +54,10 @@ function a4Count(level) {
   return aiExhausted() || state.sheetFail[level] ? variantFor(level).pages.length : aiPageCount(level);
 }
 
+/** Mở từ "Mẫu có sẵn": chỉ tải ảnh preview đã có trong kho (không tốn lượt). */
+const HAS_PREVIEW = { easy: 'previewEasy', hard: 'previewHard' };
+const previewAllowed = (level) => !state.has || !!state.has[HAS_PREVIEW[level]];
+
 function cardHtml(level) {
   const v = variantFor(level);
   const hard = level === 'hard';
@@ -63,7 +70,7 @@ function cardHtml(level) {
   return (
     `<article class="card ${level}" data-level="${level}">` +
     `<h3>${hard ? 'Mẫu Khó ⭐⭐⭐' : 'Mẫu Dễ ⭐'}</h3>` +
-    `<div class="pv${state.pv[level] || aiExhausted() ? '' : ' shimmer'}">${state.pv[level] ? `<img src="${state.pv[level]}" alt="Ảnh mô hình do AI vẽ">` : renderPreview(v)}</div>` +
+    `<div class="pv${state.pv[level] || aiExhausted() || !previewAllowed(level) ? '' : ' shimmer'}">${state.pv[level] ? `<img src="${state.pv[level]}" alt="Ảnh mô hình do AI vẽ">` : renderPreview(v)}</div>` +
     `<div class="meta"><span class="badge">⏱ khoảng ${mins} phút</span><span class="badge">📄 ${a4Count(level)} tờ A4</span><span class="badge">${hard ? '📦 khối gấp 3D' : '🧍 thẻ phẳng đứng'}</span></div>` +
     `<div class="mode" role="group" aria-label="Cách in"><button type="button" data-mode="color" aria-pressed="${mode === 'color'}">🎨 In màu</button><button type="button" data-mode="outline" aria-pressed="${mode === 'outline'}">✏️ In nét để tô</button></div>` +
     `<details class="sec" open><summary>🧺 Đồ cần chuẩn bị</summary><ul class="mat">${mats}</ul></details>` +
@@ -85,20 +92,22 @@ function planParam(plan) {
   return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-/** Ảnh xem trước bằng AI: tải lần lượt từng mẫu, SVG vẫn hiện trong lúc chờ. */
-async function loadPreviews() {
-  const token = state.token;
-  for (const level of ['easy', 'hard']) {
-    if (token !== state.token) return;
-    const r = await fetchBlob(`/api/img/preview?level=${level}&plan=${planParam(state.plan)}`);
-    if (token !== state.token) return;
-    const box = document.querySelector(`.card.${level} .pv`);
-    if (r) {
-      state.pv[level] = URL.createObjectURL(r.blob);
-      if (box) box.innerHTML = `<img src="${state.pv[level]}" alt="Ảnh mô hình do AI vẽ">`;
-    }
-    if (box) box.classList.remove('shimmer');
+/** Ảnh xem trước bằng AI: chỉ tạo khi thẻ hiện trên màn hình (Khó chưa cuộn tới thì chưa tạo). */
+async function loadPreview(level, token) {
+  if (token !== state.token || state.pv[level] || !previewAllowed(level)) return;
+  const r = await fetchBlob(`/api/img/preview?level=${level}&plan=${planParam(state.plan)}`);
+  if (token !== state.token) return;
+  const box = document.querySelector(`.card.${level} .pv`);
+  if (r) {
+    state.pv[level] = URL.createObjectURL(r.blob);
+    if (box) box.innerHTML = `<img src="${state.pv[level]}" alt="Ảnh mô hình do AI vẽ">`;
   }
+  if (box) box.classList.remove('shimmer');
+}
+
+function loadPreviews() {
+  const token = state.token;
+  lazyOnVisible(document.querySelectorAll('#cards .pv'), (box) => loadPreview(box.closest('.card').dataset.level, token));
 }
 
 function showQuotaNote() {
@@ -112,17 +121,42 @@ function showQuotaNote() {
   document.querySelectorAll('.pv.shimmer').forEach((n) => n.classList.remove('shimmer'));
 }
 
-function updateCredit() {
-  const el = $('ai-credit');
-  if (el) el.textContent = creditText();
+function paintUsage() {
+  const el = $('usage-chip');
+  const v = usageView(state.usage);
+  if (!el) return;
+  el.hidden = !v;
+  if (v) {
+    el.textContent = v.text;
+    el.dataset.level = v.level;
+  }
+}
+
+async function refreshUsage() {
+  try {
+    const res = await fetch('/api/usage');
+    if (res.ok) state.usage = await res.json();
+  } catch {}
+  paintUsage();
+}
+
+async function loadGallery() {
+  try {
+    const res = await fetch('/api/gallery');
+    state.gallery = res.ok ? await res.json() : [];
+  } catch {
+    state.gallery = [];
+  }
+  if (!Array.isArray(state.gallery)) state.gallery = [];
+  $('g-grid').innerHTML = galleryHtml(state.gallery);
+  $('gallery').hidden = !state.gallery.length;
 }
 
 function renderResults() {
   $('res-title').textContent = state.plan.title;
-  $('res-src').textContent = state.plan.source === 'ai' ? '🤖 Mẫu được gợi ý bằng AI' : '📚 Mẫu được tạo từ gợi ý có sẵn';
+  $('res-src').textContent = state.plan.source === 'gallery' ? '📚 Mẫu có sẵn' : state.plan.source === 'ai' ? '🤖 Mẫu được gợi ý bằng AI' : '📚 Mẫu được tạo từ gợi ý có sẵn';
   $('cards').innerHTML = cardHtml('easy') + cardHtml('hard');
   show('results');
-  updateCredit();
   loadPreviews();
 }
 
@@ -136,24 +170,47 @@ function rerender(level) {
   old.replaceWith(nu);
 }
 
-async function submit(text) {
+function resetResults() {
+  state.cache = {};
+  state.token++;
+  state.pv.easy && URL.revokeObjectURL(state.pv.easy);
+  state.pv.hard && URL.revokeObjectURL(state.pv.hard);
+  state.pv = { easy: null, hard: null };
+  for (const l of Object.values(state.sheets)) l.forEach((r) => r && (URL.revokeObjectURL(r.url), r.outline && URL.revokeObjectURL(r.outline)));
+  state.sheets = {};
+  state.sheetFail = {};
+  state.pageFail = {};
+  state.mode = { easy: 'color', hard: 'color' };
+  state.has = null;
+}
+
+function hideSuggest() {
+  $('suggest').hidden = true;
+  delete $('suggest').dataset.gid;
+}
+
+function showSuggest(g) {
+  $('suggest-text').textContent = `Đã có mẫu sẵn: ${g.title} — dùng luôn (miễn phí)?`;
+  $('suggest').dataset.gid = g.id;
+  $('suggest').hidden = false;
+}
+
+async function submit(text, { force = false } = {}) {
   text = text.trim().slice(0, MAX_INPUT);
   if (!text) {
     $('hint').textContent = 'Con hãy gõ hoặc nói ý của con nhé! 😊';
     $('q').focus();
     return;
   }
+  const m = findGalleryMatch(text, state.gallery);
+  if (m && !force) {
+    showSuggest(m);
+    return;
+  }
+  hideSuggest();
   $('hint').textContent = '';
   show('loading');
-  state.cache = {};
-  state.token++;
-  state.pv.easy && URL.revokeObjectURL(state.pv.easy);
-  state.pv.hard && URL.revokeObjectURL(state.pv.hard);
-  state.pv = { easy: null, hard: null };
-  for (const l of Object.values(state.sheets)) l.forEach((r) => { URL.revokeObjectURL(r.url); r.outline && URL.revokeObjectURL(r.outline); });
-  state.sheets = {};
-  state.sheetFail = {};
-  state.mode = { easy: 'color', hard: 'color' };
+  resetResults();
   // Turnstile chạy khi bé bấm "Tạo mẫu"; không tải được thì vẫn đi tiếp với hình vẽ sẵn/ảnh đã cache.
   const sessionOk = await ensureSession();
   state.plan = await getPlan(text);
@@ -166,6 +223,30 @@ async function submit(text) {
     show('home');
     $('hint').textContent = 'Ôi, có lỗi rồi. Con thử mô tả khác nhé!';
   }
+}
+
+/** Mở thẳng một mẫu có sẵn: không gọi /api/plan, không Turnstile. */
+async function openGallery(id) {
+  hideSuggest();
+  $('hint').textContent = '';
+  show('loading');
+  let g = null;
+  try {
+    const res = await fetch('/api/gallery/' + encodeURIComponent(id));
+    g = res.ok ? await res.json() : null;
+  } catch {}
+  const plan = g && sanitizePlan(g.plan);
+  if (!plan) {
+    show('home');
+    $('hint').textContent = 'Mẫu này mở chưa được. Con thử mẫu khác nhé!';
+    return;
+  }
+  resetResults();
+  plan.source = 'gallery';
+  state.plan = plan;
+  state.has = g.has || {};
+  renderResults();
+  history.replaceState(null, '', '?g=' + encodeURIComponent(id));
 }
 
 const planTitle = () => state.plan.title;
@@ -196,17 +277,47 @@ async function sheetSrc(level, i) {
   return rec.outline || rec.url;
 }
 
+const pendingHtml = (i, failed) =>
+  `<section class="sheet sheet-ai sheet-skel pending-page" data-page="${i + 1}" data-pending="${i}"><div class="skel-msg"><p>Trang ${i + 1} sẽ vẽ khi con cuộn tới đây</p><button type="button" class="go small" data-draw="${i}">${failed ? '🔄 Chưa vẽ được, thử lại' : `🖍️ Vẽ trang ${i + 1}`}</button></div></section>`;
+
 async function renderAiSheets(level) {
   const n = aiPageCount(level);
-  const urls = [];
-  for (let i = 0; i < n; i++) urls.push(await sheetSrc(level, i));
-  $('print-root').innerHTML = aiSheetHtml(urls, planTitle());
-  $('print-info').textContent = `${planTitle()} • ${level === 'hard' ? 'Mẫu Khó' : 'Mẫu Dễ'} • ${n} tờ A4` + (state.mode[level] === 'outline' ? ' • nét để tô' : '');
+  const recs = state.sheets[level] || [];
+  const parts = [];
+  for (let i = 0; i < n; i++) {
+    if (recs[i]) parts.push(aiSheetHtml([await sheetSrc(level, i)], planTitle()).replace('data-page="1"', `data-page="${i + 1}"`).replace(/alt="Trang cắt dán 1:/, `alt="Trang cắt dán ${i + 1}:`));
+    else parts.push(pendingHtml(i, state.pageFail[level + i]));
+  }
+  $('print-root').innerHTML = parts.join('');
+  const have = recs.filter(Boolean).length;
+  $('print-info').textContent = `${planTitle()} • ${level === 'hard' ? 'Mẫu Khó' : 'Mẫu Dễ'} • ${have}/${n} tờ A4` + (state.mode[level] === 'outline' ? ' • nét để tô' : '');
   showPrintNote(false);
   const rg = $('print-regen');
-  rg.hidden = aiExhausted();
-  rg.innerHTML = Array.from({ length: n }, (_, i) => `<button type="button" class="regen" data-regen="${i}">🔄 Vẽ lại ${n > 1 ? 'trang ' + (i + 1) : 'trang này'}</button>`).join(' ');
+  rg.hidden = aiExhausted() || !have;
+  rg.innerHTML = recs.map((r, i) => (r ? `<button type="button" class="regen" data-regen="${i}">🔄 Vẽ lại ${n > 1 ? 'trang ' + (i + 1) : 'trang này'}</button>` : '')).join(' ');
   fitPrintZoom();
+  // Trang sau chỉ vẽ khi trang trước xong và người dùng cuộn tới (hoặc bấm nút)
+  if (!aiExhausted()) {
+    const my = state.print;
+    const auto = [...document.querySelectorAll('#print-root [data-pending]')].filter((el) => !state.pageFail[level + el.dataset.pending]);
+    lazyOnVisible(auto, (el) => my === state.print && drawPage(level, +el.dataset.pending), { root: $('print-view') });
+  }
+}
+
+/** Vẽ một trang A4 (trang 2 của mẫu Khó) theo yêu cầu. */
+async function drawPage(level, i) {
+  if (state.drawing?.[level + i]) return;
+  (state.drawing ||= {})[level + i] = true;
+  const my = state.print;
+  const el = document.querySelector(`#print-root [data-pending="${i}"]`);
+  if (el) el.outerHTML = skeletonHtml(1).replace('data-page="1"', `data-page="${i + 1}"`).replace('Trang 1/1', `Trang ${i + 1}/${aiPageCount(level)}`);
+  const r = await loadSheet(planParam(state.plan), level, i + 1);
+  state.drawing[level + i] = false;
+  if (r) {
+    (state.sheets[level] ||= [])[i] = r;
+    state.pageFail[level + i] = false;
+  } else state.pageFail[level + i] = true;
+  if (my === state.print && !$('print-view').hidden) await renderAiSheets(level);
 }
 
 async function openPrint(level) {
@@ -219,24 +330,14 @@ async function openPrint(level) {
     renderCodeSheets(level, !!state.sheetFail[level]);
     return;
   }
-  if (!state.sheets[level]) {
-    const n = aiPageCount(level);
-    $('print-root').innerHTML = skeletonHtml(n);
+  if (!state.sheets[level]?.[0]) {
+    $('print-root').innerHTML = skeletonHtml(1).replace('Trang 1/1', `Trang 1/${aiPageCount(level)}`);
     $('print-regen').hidden = true;
     showPrintNote(false);
     fitPrintZoom();
-    let done = 0;
-    const param = planParam(state.plan);
-    const res = await Promise.all(Array.from({ length: n }, (_, i) =>
-      loadSheet(param, level, i + 1).then((r) => {
-        done++;
-        const el = document.querySelector(`#print-root [data-page="${i + 1}"] [data-prog]`);
-        if (el) el.textContent = r ? `Trang ${i + 1}/${n}: xong` : `Trang ${i + 1}/${n}: chưa vẽ được`;
-        return r;
-      })));
-    if (res.every(Boolean)) state.sheets[level] = res;
+    const r = await loadSheet(planParam(state.plan), level, 1);
+    if (r) (state.sheets[level] ||= [])[0] = r;
     else {
-      res.forEach((r) => r && URL.revokeObjectURL(r.url));
       state.sheetFail[level] = true;
       rerender(level);
     }
@@ -277,7 +378,27 @@ function closePrint() {
 
 function init() {
   onQuotaExhausted(showQuotaNote);
-  onProvider(updateCredit);
+  onUsage((provider, used, cap) => {
+    state.usage = mergeQuota(state.usage, provider, used, cap);
+    paintUsage();
+  });
+  refreshUsage();
+  loadGallery();
+  $('g-grid').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-gid]');
+    if (b) openGallery(b.dataset.gid);
+  });
+  $('suggest-use').addEventListener('click', () => openGallery($('suggest').dataset.gid));
+  $('suggest-new').addEventListener('click', () => submit($('q').value, { force: true }));
+  let sugTimer;
+  $('q').addEventListener('input', () => {
+    clearTimeout(sugTimer);
+    sugTimer = setTimeout(() => {
+      const m = findGalleryMatch($('q').value, state.gallery);
+      if (m) showSuggest(m);
+      else hideSuggest();
+    }, 350);
+  });
   $('chips').innerHTML = EXAMPLES.map((e, i) => `<button type="button" class="chip" data-i="${i}">${e.emoji} ${e.text}</button>`).join('');
   $('chips').addEventListener('click', (e) => {
     const b = e.target.closest('.chip');
@@ -316,6 +437,13 @@ function init() {
     if (p) openPrint(p.dataset.print);
   });
   $('print-back').addEventListener('click', closePrint);
+  $('print-root').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-draw]');
+    if (b && state.printLevel) {
+      state.pageFail[state.printLevel + b.dataset.draw] = false;
+      drawPage(state.printLevel, +b.dataset.draw);
+    }
+  });
   $('print-regen').addEventListener('click', (e) => {
     const b = e.target.closest('[data-regen]');
     if (b && state.printLevel) regenSheet(state.printLevel, +b.dataset.regen);
@@ -354,10 +482,12 @@ function init() {
     });
   }
 
+  const gid = new URLSearchParams(location.search).get('g');
   const q = new URLSearchParams(location.search).get('q');
-  if (q) {
+  if (gid) openGallery(gid);
+  else if (q) {
     $('q').value = q;
-    submit(q);
+    submit(q, { force: true });
   }
 }
 
