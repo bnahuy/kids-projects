@@ -1,8 +1,8 @@
 // /api/img/*: ảnh AI (Gemini ưu tiên, rồi FLUX) cache vĩnh viễn trong KV, có giới hạn ngân sách.
 import { TYPES, sanitizePlan } from '../public/js/planner.js';
-import { stickerPrompt, previewPrompt, stickerPromptGemini, previewPromptGemini, stickerKey, stickerKeyV2, previewKey, previewKeyV2, slug } from './prompts.js';
+import { stickerPrompt, previewPrompt, stickerPromptGemini, previewPromptGemini, stickerKey, stickerKeyV2, previewKey, previewKeyV2, sheetPrompt, sheetKey, slug } from './prompts.js';
 import { runFlux, seedOf, isQuotaError } from './providers/flux.js';
-import { runGemini, isGeminiQuota } from './providers/gemini.js';
+import { runGemini, isGeminiQuota, DEFAULT_SHEET_MODEL, DEFAULT_SHEET_ASPECT, SHEET_TIMEOUT_MS } from './providers/gemini.js';
 import { bytesToB64 } from './providers/common.js';
 import { gateAi } from './session.js';
 
@@ -37,24 +37,35 @@ async function lookup(kv, keys, provider) {
   return null;
 }
 
-let refCache = null;
-async function loadRef(env, request) {
-  if (refCache) return refCache;
+const refCache = new Map();
+async function loadAsset(env, request, path, mime) {
+  if (refCache.has(path)) return refCache.get(path);
   if (!env.ASSETS) return null;
   try {
-    const res = await env.ASSETS.fetch(new Request(new URL('/assets/style-ref.png', request.url)));
+    const res = await env.ASSETS.fetch(new Request(new URL(path, request.url)));
     if (!res.ok) return null;
-    refCache = { mime: 'image/png', data: bytesToB64(await res.arrayBuffer()) };
-    return refCache;
+    const v = { mime, data: bytesToB64(await res.arrayBuffer()) };
+    refCache.set(path, v);
+    return v;
   } catch {
     return null;
   }
 }
-export const _resetRefCache = () => { refCache = null; };
+const loadRef = (env, request) => loadAsset(env, request, '/assets/style-ref.png', 'image/png');
+/** Ảnh tham chiếu trang A4 (đã thu nhỏ sẵn <=1024px): bố cục trang + phong cách nhân vật. */
+const loadSheetRefs = async (env, request) => {
+  const r = await Promise.all([
+    loadAsset(env, request, '/assets/teacher-sheet-ref-sm.jpg', 'image/jpeg'),
+    loadAsset(env, request, '/assets/style-ref-sm.jpg', 'image/jpeg'),
+  ]);
+  return r.filter(Boolean);
+};
+export const _resetRefCache = () => refCache.clear();
 
 /**
  * spec: { flux:{keys:[v2,v1],key,prompt}, gemini:{key,prompt,ref}, width, height }
  * Lấy ảnh từ KV hoặc tạo mới: Gemini -> FLUX -> 429 (client dùng SVG).
+ * Trang sheet: spec = { geminiOnly:true, regen, gemini:{key,prompt,refs:true,model,aspectRatio,timeoutMs} } (không có FLUX).
  */
 export async function getOrCreate(env, request, spec, now = new Date()) {
   const kv = env.IMAGES;
@@ -68,7 +79,14 @@ export async function getOrCreate(env, request, spec, now = new Date()) {
     hasGemini && !(await kv.get(`exhausted:gemini:${day}`)) && (await counter(kv, `quota:gemini:${day}`)) < gemCap;
 
   let gemOk = await gemUsable();
-  if (gemOk) {
+  if (spec.geminiOnly) {
+    if (!hasGemini) return err(429, 'Chưa có AI vẽ trang', { code: 'no-gemini' });
+    if (!spec.regen) {
+      const hit = await lookup(kv, [spec.gemini.key], 'gemini');
+      if (hit) return hit;
+    }
+    if (!gemOk) return err(429, QUOTA_MSG, { code: 'daily-cap' });
+  } else if (gemOk) {
     const hit = await lookup(kv, [spec.gemini.key], 'gemini');
     if (hit) return hit;
   } else {
@@ -76,7 +94,7 @@ export async function getOrCreate(env, request, spec, now = new Date()) {
     if (hit) return hit;
   }
 
-  if (!hasGemini && !env.AI) return err(503, 'Chưa có AI', { code: 'no-ai' });
+  if (!spec.geminiOnly && !hasGemini && !env.AI) return err(503, 'Chưa có AI', { code: 'no-ai' });
 
   // Từ đây phải gọi AI mới: kiểm tra Origin + phiên Turnstile
   const gate = await gateAi(request, env);
@@ -102,12 +120,16 @@ export async function getOrCreate(env, request, spec, now = new Date()) {
     const used = await counter(kv, qk);
     await kv.put(qk, String(used + 1), { expirationTtl: LIMITS.quotaTtl });
     try {
-      const out = await runGemini(env, spec.gemini.prompt, spec.gemini.ref ? await loadRef(env, request) : null);
-      await kv.put(spec.gemini.key, out.bytes, { metadata: { ct: out.ct } });
+      const g = spec.gemini;
+      const refs = g.refs ? await loadSheetRefs(env, request) : g.ref ? await loadRef(env, request) : null;
+      const out = await runGemini(env, g.prompt, refs, fetch, { model: g.model, aspectRatio: g.aspectRatio, timeoutMs: g.timeoutMs });
+      await kv.put(g.key, out.bytes, { metadata: { ct: out.ct } });
       return imageResponse(out.bytes, out.ct, 'gemini', false);
     } catch (e) {
       console.warn('gemini failed:', e?.message);
-      if (isGeminiQuota(e)) await kv.put(`exhausted:gemini:${day}`, '1', { expirationTtl: 3600 });
+      const quotaHit = isGeminiQuota(e);
+      if (quotaHit) await kv.put(`exhausted:gemini:${day}`, '1', { expirationTtl: 3600 });
+      if (spec.geminiOnly) return quotaHit ? err(429, QUOTA_MSG, { code: 'daily-cap' }) : err(502, 'Không vẽ được trang', { code: 'ai-error' });
       // rơi xuống FLUX; ảnh FLUX đã cache thì dùng luôn
       const hit = await lookup(kv, spec.flux.keys, 'flux');
       if (hit) return hit;
@@ -178,10 +200,38 @@ export async function handlePreview(request, env) {
   });
 }
 
+export async function handleSheet(request, env) {
+  const u = new URL(request.url);
+  const level = u.searchParams.get('level') === 'hard' ? 'hard' : u.searchParams.get('level') === 'easy' ? 'easy' : null;
+  if (!level) return err(400, 'level phải là easy hoặc hard');
+  const page = parseInt(u.searchParams.get('page') || '1', 10);
+  if (page !== 1 && !(page === 2 && level === 'hard')) return err(400, 'page không hợp lệ');
+  const plan = decodePlanParam(u.searchParams.get('plan'));
+  if (!plan) return err(400, 'plan không hợp lệ');
+  const res = await getOrCreate(env, request, {
+    geminiOnly: true,
+    regen: u.searchParams.get('regen') === '1',
+    gemini: {
+      key: await sheetKey(plan, level, page),
+      prompt: sheetPrompt(plan, level, page),
+      refs: true,
+      model: env.GEMINI_SHEET_MODEL || DEFAULT_SHEET_MODEL,
+      aspectRatio: env.GEMINI_SHEET_ASPECT || DEFAULT_SHEET_ASPECT,
+      timeoutMs: SHEET_TIMEOUT_MS,
+    },
+  });
+  // "Vẽ lại" ghi đè KV nên trình duyệt không được giữ bản cũ vĩnh viễn: luôn hỏi lại (KV hit rẻ, không tốn AI)
+  if (!res.ok) return res;
+  const h = new Headers(res.headers);
+  h.set('cache-control', 'no-cache');
+  return new Response(res.body, { status: res.status, headers: h });
+}
+
 export async function handleImage(request, env, pathname) {
   if (request.method !== 'GET') return err(405, 'Dùng GET');
   if (pathname === '/api/img/sticker') return handleSticker(request, env);
   if (pathname === '/api/img/preview') return handlePreview(request, env);
+  if (pathname === '/api/img/sheet') return handleSheet(request, env);
   return err(404, 'Không tìm thấy');
 }
 export { slug };

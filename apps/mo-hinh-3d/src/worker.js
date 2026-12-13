@@ -21,7 +21,7 @@ export function buildMessages(text) {
     'Giá trị "type" chỉ được là một trong: ' + TYPES.filter((t) => t !== 'sign').join(', ') + '. ' +
     'Nếu vật thể không có trong danh sách thì dùng "custom" và ghi tên tiếng Việt vào "label". ' +
     'person.variant là "adult" hoặc "child"; animal.variant là cat, dog, bird, fish hoặc chicken. ' +
-    'Chọn 4 đến 9 items, count tối đa 3. title và label bằng tiếng Việt có dấu, ngắn gọn. Không thêm "sign".';
+    'Chọn 4 đến 9 items, count tối đa 3. title và label bằng tiếng Việt có dấu, ngắn gọn. title phải là tiêu đề sạch: sửa lỗi gõ, bỏ từ thừa như "ko", "k", "hok", "nha", "đi", bỏ ký tự lặp cuối từ ("thôngg" thành "thông"). Không thêm "sign".';
   return [
     { role: 'system', content: system },
     { role: 'user', content: `Chủ đề bài làm của bé: "${text}"` },

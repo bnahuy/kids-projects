@@ -184,7 +184,7 @@ export function planFromText(text) {
   } else {
     const items = extractItems(n);
     plan = {
-      title: titleCase(raw) || 'Mô hình của em',
+      title: cleanTitle(raw) || titleCase(raw) || 'Mô hình của em',
       style: 'board',
       ground: guessGround(n),
       sky: has(n, 'mua') ? 'rain' : has(n, 'dem') || has(n, 'sao') ? 'night' : 'day',
@@ -207,6 +207,24 @@ function guessGround(n) {
   if (has(n, 'sa mac') || has(n, 'cat')) return 'sand';
   if (has(n, 'vu tru')) return 'space';
   return 'grass';
+}
+
+const FILLER = new Set(['ko', 'k', 'hok', 'nha', 'di', 'nhe']);
+
+/**
+ * Làm sạch tiêu đề do bé gõ: bỏ từ thừa ở cuối (ko/k/hok/nha/đi...), ký tự lặp cuối từ
+ * (thôngg -> thông), dùng tiêu đề preset nếu trùng khoá preset. Idempotent.
+ */
+export function cleanTitle(raw) {
+  let words = String(raw ?? '').replace(/[\u0000-\u001f<>]/g, ' ').split(/\s+/).filter(Boolean);
+  const fold = (w) => normalize(w).trim();
+  while (words.length > 1 && FILLER.has(fold(words[words.length - 1]))) words.pop();
+  words = words.map((w) => (/^\p{L}+$/u.test(w) && w.length > 3 ? w.replace(/(\p{L})\1+$/u, '$1') : w));
+  let t = words.join(' ').trim();
+  if (!t) return '';
+  const n = normalize(t);
+  for (const p of PRESETS) if (p.keys.some((k) => n === ' ' + k + ' ')) return p.plan.title;
+  return t.charAt(0).toUpperCase() + t.slice(1);
 }
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
@@ -237,7 +255,7 @@ export function sanitizePlan(raw) {
     if (items.length >= 14) break;
   }
   if (!items.length) return null;
-  const title = clean(raw.title || '', 60) || 'Mô hình của em';
+  const title = clean(cleanTitle(raw.title || ''), 60) || 'Mô hình của em';
   const plan = {
     title,
     style: STYLES.includes(raw.style) ? raw.style : 'board',

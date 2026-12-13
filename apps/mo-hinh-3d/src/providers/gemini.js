@@ -17,8 +17,12 @@ export function isGeminiQuota(e) {
   return /quota|billing|RESOURCE_EXHAUSTED/i.test(String(e?.message ?? ''));
 }
 
-export function geminiUrls(env) {
-  const model = env.GEMINI_IMAGE_MODEL || DEFAULT_GEMINI_MODEL;
+export const DEFAULT_SHEET_MODEL = 'gemini-3.1-flash-image';
+export const DEFAULT_SHEET_ASPECT = '2:3';
+export const SHEET_TIMEOUT_MS = 70000;
+
+export function geminiUrls(env, modelOverride) {
+  const model = modelOverride || env.GEMINI_IMAGE_MODEL || DEFAULT_GEMINI_MODEL;
   const path = `models/${encodeURIComponent(model)}:generateContent`;
   const urls = {
     direct: `https://generativelanguage.googleapis.com/v1beta/${path}`,
@@ -29,10 +33,13 @@ export function geminiUrls(env) {
   return urls;
 }
 
-export function buildBody(prompt, ref) {
+/** ref: một ảnh tham chiếu {mime,data}, hoặc mảng nhiều ảnh (theo thứ tự). aspectRatio (tuỳ chọn) -> imageConfig. */
+export function buildBody(prompt, ref, { aspectRatio } = {}) {
   const parts = [{ text: prompt }];
-  if (ref) parts.push({ inline_data: { mime_type: ref.mime, data: ref.data } });
-  return { contents: [{ parts }], generationConfig: { responseModalities: ['IMAGE'] } };
+  for (const r of [].concat(ref || [])) if (r) parts.push({ inline_data: { mime_type: r.mime, data: r.data } });
+  const generationConfig = { responseModalities: ['IMAGE'] };
+  if (aspectRatio) generationConfig.imageConfig = { aspectRatio };
+  return { contents: [{ parts }], generationConfig };
 }
 
 export function extractImage(json) {
@@ -45,9 +52,9 @@ export function extractImage(json) {
   return null;
 }
 
-async function call(url, key, body, fetchImpl) {
+async function call(url, key, body, fetchImpl, timeoutMs = GEMINI_TIMEOUT_MS) {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), GEMINI_TIMEOUT_MS);
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const res = await fetchImpl(url, {
       method: 'POST',
@@ -66,26 +73,37 @@ async function call(url, key, body, fetchImpl) {
   }
 }
 
-/** Trả {bytes, ct}. Lỗi ném GeminiError (không bao giờ chứa key). */
-export async function runGemini(env, prompt, ref = null, fetchImpl = fetch) {
+async function attempt(env, body, fetchImpl, { model, timeoutMs }) {
   const key = env.GEMINI_API_KEY;
-  if (!key) throw new GeminiError('no key');
-  const urls = geminiUrls(env);
-  const body = buildBody(prompt, ref);
+  const urls = geminiUrls(env, model);
+  if (urls.gateway) {
+    try {
+      return await call(urls.gateway, key, body, fetchImpl, timeoutMs);
+    } catch (e) {
+      // 401/404 từ gateway = lỗi cấu hình gateway (vd. gateway bật authentication) → gọi thẳng Google
+      const retry = !(e instanceof GeminiError) || e.status >= 500 || e.status === 401 || e.status === 404;
+      console.warn('gemini gateway failed:', e?.message);
+      if (!retry) throw e;
+    }
+  }
+  return call(urls.direct, key, body, fetchImpl, timeoutMs);
+}
+
+/**
+ * Trả {bytes, ct}. Lỗi ném GeminiError (không bao giờ chứa key).
+ * opts: {model, aspectRatio, timeoutMs}. API bỏ qua aspectRatio thì vẫn nhận ảnh; API từ chối imageConfig (400) thì thử lại không có.
+ */
+export async function runGemini(env, prompt, ref = null, fetchImpl = fetch, opts = {}) {
+  if (!env.GEMINI_API_KEY) throw new GeminiError('no key');
+  const { model, aspectRatio, timeoutMs } = opts;
   let json;
   try {
-    if (urls.gateway) {
-      try {
-        json = await call(urls.gateway, key, body, fetchImpl);
-      } catch (e) {
-        // 401/404 từ gateway = lỗi cấu hình gateway (vd. gateway bật authentication) → gọi thẳng Google
-        const retry = !(e instanceof GeminiError) || e.status >= 500 || e.status === 401 || e.status === 404;
-        console.warn('gemini gateway failed:', e?.message);
-        if (!retry) throw e;
-        json = await call(urls.direct, key, body, fetchImpl);
-      }
-    } else {
-      json = await call(urls.direct, key, body, fetchImpl);
+    try {
+      json = await attempt(env, buildBody(prompt, ref, { aspectRatio }), fetchImpl, { model, timeoutMs });
+    } catch (e) {
+      if (aspectRatio && e instanceof GeminiError && e.status === 400 && /imageConfig|aspect/i.test(e.message)) {
+        json = await attempt(env, buildBody(prompt, ref), fetchImpl, { model, timeoutMs });
+      } else throw e;
     }
   } catch (e) {
     if (e instanceof GeminiError) throw e;

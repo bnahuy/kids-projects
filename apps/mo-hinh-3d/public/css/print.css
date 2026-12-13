@@ -1,11 +1,21 @@
 @page { size: A4; margin: 0; }
 .sheet { position: relative; width: 210mm; height: 297mm; background: #fff; overflow: hidden; box-shadow: 0 4px 20px rgba(0,0,0,.35); flex: none; font-family: 'Baloo 2', 'Nunito', 'Segoe UI', Arial, sans-serif; color: #222; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .sheet-svg { position: absolute; left: 0; top: 0; width: 210mm; height: 297mm; }
-.sheet-head { position: absolute; left: 0; top: 0; width: 210mm; height: 28mm; background: #fdeab5; text-align: center; padding: 4mm 8mm 0; box-sizing: border-box; }
-.sheet-head h1 { margin: 0; font-size: 7.4mm; line-height: 1.1; font-weight: 800; }
+.sheet-head { position: absolute; left: 0; top: 0; width: 210mm; height: 28mm; background: #fdeab5; text-align: center; padding: 2mm 8mm; box-sizing: border-box; overflow: hidden; display: flex; flex-direction: column; justify-content: center; -webkit-text-size-adjust: none; text-size-adjust: none; }
+.sheet-head h1 { margin: 0; font-size: 7.4mm; line-height: 1.1; font-weight: 800; overflow-wrap: anywhere; text-wrap: balance; }
 .sheet-head h1.small { font-size: 5.6mm; }
-.sheet-head p { margin: 2.4mm 0 0; font-size: 3.7mm; font-weight: 600; }
+.sheet-head p { margin: 1.6mm 0 0; font-size: 3.4mm; line-height: 1.25; font-weight: 600; white-space: normal; overflow-wrap: anywhere; }
 .sheet-head .legend { vertical-align: middle; }
+.sheet-ai { background: #fff; display: flex; align-items: center; justify-content: center; }
+.sheet-ai img { display: block; width: 210mm; height: 297mm; max-width: none; margin: 0; object-fit: contain; }
+.sheet-skel { background: #fff; color: #555; text-align: center; }
+.sheet-skel::after { content: ''; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(253,234,181,.7) 50%, transparent 70%); background-size: 200% 100%; animation: shimmer 1.6s infinite linear; pointer-events: none; }
+.skel-msg { font-size: 7mm; padding: 0 16mm; position: relative; z-index: 1; }
+.skel-msg .bounce { font-size: 20mm; }
+.regen-row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+.regen-row[hidden] { display: none; }
+.regen-row button { font: inherit; font-size: 16px; padding: 6px 12px; border: 3px solid var(--ink); border-radius: 14px; background: #fff; cursor: pointer; }
+.regen-row button:disabled { opacity: .6; cursor: wait; }
 .sheet-foot { position: absolute; left: 0; right: 0; bottom: 3mm; text-align: center; font-size: 3mm; color: #777; }
 @media print {
   html, body { background: #fff !important; margin: 0; padding: 0; }

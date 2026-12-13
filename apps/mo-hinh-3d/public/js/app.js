@@ -2,12 +2,13 @@ import { planFromText, sanitizePlan, EXAMPLES, MAX_INPUT } from './planner.js';
 import { buildVariants } from './variants.js';
 import { renderPreview } from './preview.js';
 import { sheetsHtml } from './sheet.js';
+import { SHEET_FALLBACK_NOTE, aiPageCount, loadSheet, sheetToOutline, skeletonHtml, aiSheetHtml } from './sheetai.js';
 import { upgradeStickers, fetchBlob, onQuotaExhausted, aiExhausted, aiNote, onProvider, creditText, markNoSession } from './sticker.js';
 import { ensureSession } from './session.js';
 
 const $ = (id) => document.getElementById(id);
 const screens = ['home', 'loading', 'results'];
-const state = { plan: null, mode: { easy: 'color', hard: 'color' }, cache: {}, pv: { easy: null, hard: null }, token: 0 };
+const state = { plan: null, mode: { easy: 'color', hard: 'color' }, cache: {}, pv: { easy: null, hard: null }, token: 0, sheets: {}, sheetFail: {}, print: 0 };
 
 function show(name) {
   for (const s of screens) $('screen-' + s).hidden = s !== name;
@@ -45,6 +46,11 @@ function variantFor(level) {
   return state.cache[key];
 }
 
+/** Số tờ A4: ảnh AI = 1 (Dễ) / 2 (Khó); dùng trang code (hết lượt/lỗi) thì theo bản code. */
+function a4Count(level) {
+  return aiExhausted() || state.sheetFail[level] ? variantFor(level).pages.length : aiPageCount(level);
+}
+
 function cardHtml(level) {
   const v = variantFor(level);
   const hard = level === 'hard';
@@ -58,7 +64,7 @@ function cardHtml(level) {
     `<article class="card ${level}" data-level="${level}">` +
     `<h3>${hard ? 'Mẫu Khó ⭐⭐⭐' : 'Mẫu Dễ ⭐'}</h3>` +
     `<div class="pv${state.pv[level] || aiExhausted() ? '' : ' shimmer'}">${state.pv[level] ? `<img src="${state.pv[level]}" alt="Ảnh mô hình do AI vẽ">` : renderPreview(v)}</div>` +
-    `<div class="meta"><span class="badge">⏱ khoảng ${mins} phút</span><span class="badge">📄 ${v.pages.length} tờ A4</span><span class="badge">${hard ? '📦 khối gấp 3D' : '🧍 thẻ phẳng đứng'}</span></div>` +
+    `<div class="meta"><span class="badge">⏱ khoảng ${mins} phút</span><span class="badge">📄 ${a4Count(level)} tờ A4</span><span class="badge">${hard ? '📦 khối gấp 3D' : '🧍 thẻ phẳng đứng'}</span></div>` +
     `<div class="mode" role="group" aria-label="Cách in"><button type="button" data-mode="color" aria-pressed="${mode === 'color'}">🎨 In màu</button><button type="button" data-mode="outline" aria-pressed="${mode === 'outline'}">✏️ In nét để tô</button></div>` +
     `<details class="sec" open><summary>🧺 Đồ cần chuẩn bị</summary><ul class="mat">${mats}</ul></details>` +
     `<details class="sec" ${hard ? '' : 'open'}><summary>📋 Các bước làm</summary><ol class="steps">${steps}</ol></details>` +
@@ -144,6 +150,9 @@ async function submit(text) {
   state.pv.easy && URL.revokeObjectURL(state.pv.easy);
   state.pv.hard && URL.revokeObjectURL(state.pv.hard);
   state.pv = { easy: null, hard: null };
+  for (const l of Object.values(state.sheets)) l.forEach((r) => { URL.revokeObjectURL(r.url); r.outline && URL.revokeObjectURL(r.outline); });
+  state.sheets = {};
+  state.sheetFail = {};
   state.mode = { easy: 'color', hard: 'color' };
   // Turnstile chạy khi bé bấm "Tạo mẫu"; không tải được thì vẫn đi tiếp với hình vẽ sẵn/ảnh đã cache.
   const sessionOk = await ensureSession();
@@ -159,22 +168,108 @@ async function submit(text) {
   }
 }
 
-function openPrint(level) {
+const planTitle = () => state.plan.title;
+
+function showPrintNote(on) {
+  const el = $('print-ai-note');
+  if (on) el.textContent = '🎨 ' + SHEET_FALLBACK_NOTE;
+  el.hidden = !on && !aiExhausted();
+  if (!on && aiExhausted()) el.textContent = '🎨 ' + aiNote();
+}
+
+/** Trang in bằng code (vẽ sẵn): dùng khi chưa có/không vẽ được trang AI. */
+function renderCodeSheets(level, note) {
   const v = variantFor(level);
   $('print-root').innerHTML = sheetsHtml(v);
-  $('print-info').textContent = `${state.plan.title} • ${level === 'hard' ? 'Mẫu Khó' : 'Mẫu Dễ'} • ${v.pages.length} tờ A4`;
-  const view = $('print-view');
-  view.hidden = false;
+  $('print-info').textContent = `${planTitle()} • ${level === 'hard' ? 'Mẫu Khó' : 'Mẫu Dễ'} • ${v.pages.length} tờ A4`;
+  $('print-regen').hidden = true;
+  showPrintNote(note);
   upgradeStickers($('print-root'), { outline: v.outline }).catch((e) => console.warn(e));
-  document.body.style.overflow = 'hidden';
   fitPrintZoom();
 }
+
+async function sheetSrc(level, i) {
+  const rec = state.sheets[level]?.[i];
+  if (!rec) return null;
+  if (state.mode[level] !== 'outline') return rec.url;
+  rec.outline ||= await sheetToOutline(rec.blob).catch(() => null);
+  return rec.outline || rec.url;
+}
+
+async function renderAiSheets(level) {
+  const n = aiPageCount(level);
+  const urls = [];
+  for (let i = 0; i < n; i++) urls.push(await sheetSrc(level, i));
+  $('print-root').innerHTML = aiSheetHtml(urls, planTitle());
+  $('print-info').textContent = `${planTitle()} • ${level === 'hard' ? 'Mẫu Khó' : 'Mẫu Dễ'} • ${n} tờ A4` + (state.mode[level] === 'outline' ? ' • nét để tô' : '');
+  showPrintNote(false);
+  const rg = $('print-regen');
+  rg.hidden = aiExhausted();
+  rg.innerHTML = Array.from({ length: n }, (_, i) => `<button type="button" class="regen" data-regen="${i}">🔄 Vẽ lại ${n > 1 ? 'trang ' + (i + 1) : 'trang này'}</button>`).join(' ');
+  fitPrintZoom();
+}
+
+async function openPrint(level) {
+  const my = ++state.print;
+  state.printLevel = level;
+  $('print-view').hidden = false;
+  document.body.style.overflow = 'hidden';
+  $('print-info').textContent = `${planTitle()} • ${level === 'hard' ? 'Mẫu Khó' : 'Mẫu Dễ'}`;
+  if (aiExhausted() || state.sheetFail[level]) {
+    renderCodeSheets(level, !!state.sheetFail[level]);
+    return;
+  }
+  if (!state.sheets[level]) {
+    const n = aiPageCount(level);
+    $('print-root').innerHTML = skeletonHtml(n);
+    $('print-regen').hidden = true;
+    showPrintNote(false);
+    fitPrintZoom();
+    let done = 0;
+    const param = planParam(state.plan);
+    const res = await Promise.all(Array.from({ length: n }, (_, i) =>
+      loadSheet(param, level, i + 1).then((r) => {
+        done++;
+        const el = document.querySelector(`#print-root [data-page="${i + 1}"] [data-prog]`);
+        if (el) el.textContent = r ? `Trang ${i + 1}/${n}: xong` : `Trang ${i + 1}/${n}: chưa vẽ được`;
+        return r;
+      })));
+    if (res.every(Boolean)) state.sheets[level] = res;
+    else {
+      res.forEach((r) => r && URL.revokeObjectURL(r.url));
+      state.sheetFail[level] = true;
+      rerender(level);
+    }
+    if (my !== state.print || $('print-view').hidden) return;
+  }
+  if (state.sheetFail[level]) renderCodeSheets(level, true);
+  else await renderAiSheets(level);
+}
+
+async function regenSheet(level, i) {
+  const btn = document.querySelector(`#print-regen [data-regen="${i}"]`);
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang vẽ lại… (20–40 giây)'; }
+  const r = await loadSheet(planParam(state.plan), level, i + 1, true);
+  if (r && state.sheets[level]) {
+    const old = state.sheets[level][i];
+    URL.revokeObjectURL(old.url);
+    old.outline && URL.revokeObjectURL(old.outline);
+    state.sheets[level][i] = r;
+    if (!$('print-view').hidden) await renderAiSheets(level);
+  } else {
+    if (btn) { btn.disabled = false; btn.textContent = '🔄 Chưa vẽ lại được, thử lại'; }
+    if (aiExhausted()) showQuotaNote();
+  }
+}
+
 function fitPrintZoom() {
   const w = $('print-view').clientWidth - 24;
   const z = Math.min(1, Math.max(0.3, w / (210 * 3.7795)));
   $('print-root').style.setProperty('--z', z.toFixed(3));
 }
 function closePrint() {
+  state.print++;
+  $('print-regen').hidden = true;
   $('print-view').hidden = true;
   $('print-root').innerHTML = '';
   document.body.style.overflow = '';
@@ -221,6 +316,10 @@ function init() {
     if (p) openPrint(p.dataset.print);
   });
   $('print-back').addEventListener('click', closePrint);
+  $('print-regen').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-regen]');
+    if (b && state.printLevel) regenSheet(state.printLevel, +b.dataset.regen);
+  });
   $('print-go').addEventListener('click', () => window.print());
   window.addEventListener('resize', () => !$('print-view').hidden && fitPrintZoom());
   document.addEventListener('keydown', (e) => e.key === 'Escape' && !$('print-view').hidden && closePrint());

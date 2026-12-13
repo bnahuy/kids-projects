@@ -17,8 +17,11 @@ export function sheetHtml(variant, pageIdx) {
   const body = pg.items
     .map(({ piece, x, y }) => {
       const fs = Math.max(2.6, Math.min(4.3, (piece.w + 3) / (piece.title.length * 0.58)));
+      // nhãn dài quá ô thì cắt bằng "…" để không đè lên nhãn bên cạnh
+      const maxCh = Math.max(4, Math.floor((piece.w + 3) / (fs * 0.58)));
+      const label = piece.title.length > maxCh ? piece.title.slice(0, maxCh - 1).trimEnd() + '…' : piece.title;
       return (
-        `<text x="${x}" y="${y - 2}" font-size="${fs.toFixed(2)}" font-weight="800" fill="#222" font-family="${FONT}">${esc(piece.title)}</text>` +
+        `<text x="${x}" y="${y - 2}" font-size="${fs.toFixed(2)}" font-weight="800" fill="#222" font-family="${FONT}">${esc(label)}</text>` +
         `<g transform="translate(${x},${y})">${piece.svg}</g>`
       );
     })

@@ -1,4 +1,5 @@
-// Prompt builder cho FLUX (Workers AI). Không gọi AI ở đây, chỉ dựng chuỗi + khoá cache.
+// Prompt builder cho FLUX (Workers AI) và Gemini. Không gọi AI ở đây, chỉ dựng chuỗi + khoá cache.
+import { buildVariants } from '../public/js/variants.js';
 
 export const STYLE =
   "cute kawaii children's picture book clip art, flat colors, simple rounded shapes, chibi proportions (big round head, small body), tiny dot eyes, rosy cheeks, happy smile, clean thin dark brown outline, soft pastel palette, minimal shading, centered, full body, isolated on pure white background, no text, no border, no shadow";
@@ -166,4 +167,67 @@ export function stickerPromptGemini(type, label, variant) {
 
 export function previewPromptGemini(plan, level = 'easy') {
   return `${previewPrompt(plan, level)}. Landscape 3:2 image.`;
+}
+
+// ---------------------------------------------------------------- trang A4 do Gemini vẽ
+
+const FOLDED = new Set(['house', 'school', 'mountain', 'car', 'bus', 'boat', 'traffic_light']);
+
+/** Khoá cache trang sheet: gồm cả title (chữ in trên trang) nên khác previewKey. */
+export async function sheetKey(plan, level, page) {
+  const p = normalizePlan(plan);
+  const h = await sha256Hex(JSON.stringify({ title: String(plan?.title || ''), ...p }));
+  return `sheet:v1:gemini:${h.slice(0, 40)}:${level === 'hard' ? 'hard' : 'easy'}:${page === 2 ? 2 : 1}`;
+}
+
+const q = (s) => String(s).replace(/["\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim();
+
+/** Các mảnh (đã đánh số, nhãn tiếng Việt in hoa) của một trang, lấy từ chính bộ dựng mẫu để khớp trang code. */
+export function sheetPieces(plan, level, page = 1) {
+  const v = buildVariants(plan)[level === 'hard' ? 'hard' : 'easy'];
+  let list = v.pages.flatMap((pg) => pg.items.map((it) => it.piece));
+  if (level === 'hard') {
+    const p1 = (pc) => pc.id === 'base' || pc.id === 'backdrop' || FOLDED.has(String(pc.id).split('-')[0]);
+    list = list.filter((pc) => (page === 2 ? !p1(pc) : p1(pc)));
+  }
+  return list.sort((x, y) => x.num - y.num).map((pc) => q(pc.title));
+}
+
+export function sheetPrompt(plan, level = 'easy', page = 1) {
+  const hard = level === 'hard';
+  const pg = hard && page === 2 ? 2 : 1;
+  const title = q(String(plan?.title || 'Mô hình của em')).toUpperCase();
+  const labels = sheetPieces(plan, level, pg);
+  const types = new Set((plan?.items || []).map((i) => i.type));
+  const out = [];
+  out.push(
+    'A printable A4 portrait paper-craft cut-out template sheet for Vietnamese 4th-grade students, same layout style as the first reference image, characters drawn in the cute style of the second reference image. ' +
+    'Do not copy the exact content of the reference images, only the layout style and the drawing style.'
+  );
+  out.push(
+    `Top of the page: a full-width pale yellow header band containing the exact title "MẪU CẮT DÁN MÔ HÌNH 3D: ${title}" and, under it, the subtitle "Cắt theo nét liền —, Gấp theo nét đứt - - -, Bôi keo dán". ` +
+    'Render all Vietnamese text exactly as written, with correct diacritics. Use no other text except the labels listed here.'
+  );
+  out.push(`Page ${pg} of ${hard ? 2 : 1}. Numbered parts, each with its exact Vietnamese label in capital letters: ${labels.map((l) => `"${l}"`).join(', ')}.`);
+  if (!hard) {
+    out.push(
+      'Every detail is a flat standing card: the drawing cut out with a thin white outline that follows its shape (sticker style), with a small fold tab at its feet labelled "Gấp đế". ' +
+      'The base (mô hình đế) is a plain rectangle with labelled placement boxes "Vị trí dán ..." for each detail. The name sign "BIỂN TÊN" is a small tent card showing the title and "Lớp: ......". Include a small legend box titled "Ký hiệu" explaining the solid cut line, dashed fold line and glue area.'
+    );
+  } else if (pg === 1) {
+    out.push(
+      'This page has the base (đế mô hình), the painted backdrop (phông nền) and the folded 3D pieces drawn as flat nets with dashed fold lines, solid cut lines and glue tabs labelled "Dán keo": ' +
+      'a house is a box net (four connected walls with triangular gable ends) plus a roof net of two rectangles with tabs; a mountain is a pyramid net; a vehicle is a box net. ' +
+      'Include a small legend box titled "Ký hiệu" (solid line = cut, dashed line = fold, hatched = glue).'
+    );
+  } else {
+    out.push(
+      'This page has the characters, trees, flowers and animals as flat standing cards with a white sticker outline and a fold tab labelled "Gấp đế", plus the name sign "BIỂN TÊN" as a tent card showing the title and "Lớp: ......".'
+    );
+  }
+  if (types.has('custom')) out.push('Items that are not standard objects must still be drawn as a cute illustration matching their label; never leave an empty frame or a "draw it yourself" box.');
+  out.push(
+    'Bright pastel colors, white paper background, clear black outlines, no drop shadows, no watermark, no signature. Keep every element fully inside the page with at least 8mm margins. Portrait A4 proportions.'
+  );
+  return out.join('\n');
 }
