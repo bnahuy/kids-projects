@@ -106,6 +106,7 @@ export async function getOrCreate(env, request, spec, now = new Date()) {
       await kv.put(spec.gemini.key, out.bytes, { metadata: { ct: out.ct } });
       return imageResponse(out.bytes, out.ct, 'gemini', false);
     } catch (e) {
+      console.warn('gemini failed:', e?.message);
       if (isGeminiQuota(e)) await kv.put(`exhausted:gemini:${day}`, '1', { expirationTtl: 3600 });
       // rơi xuống FLUX; ảnh FLUX đã cache thì dùng luôn
       const hit = await lookup(kv, spec.flux.keys, 'flux');

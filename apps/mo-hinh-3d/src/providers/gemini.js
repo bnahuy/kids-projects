@@ -78,7 +78,9 @@ export async function runGemini(env, prompt, ref = null, fetchImpl = fetch) {
       try {
         json = await call(urls.gateway, key, body, fetchImpl);
       } catch (e) {
-        const retry = !(e instanceof GeminiError) || e.status >= 500;
+        // 401/404 từ gateway = lỗi cấu hình gateway (vd. gateway bật authentication) → gọi thẳng Google
+        const retry = !(e instanceof GeminiError) || e.status >= 500 || e.status === 401 || e.status === 404;
+        console.warn('gemini gateway failed:', e?.message);
         if (!retry) throw e;
         json = await call(urls.direct, key, body, fetchImpl);
       }
