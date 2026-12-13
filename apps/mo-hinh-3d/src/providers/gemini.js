@@ -57,7 +57,7 @@ async function call(url, key, body, fetchImpl) {
     });
     if (!res.ok) {
       let detail = '';
-      try { detail = String((await res.json())?.error?.status || ''); } catch { /* bỏ qua */ }
+      try { const er = (await res.json())?.error; detail = String(er?.status || '') + (er?.message ? ' - ' + String(er.message).replace(key, '***').slice(0, 200) : ''); } catch { /* bỏ qua */ }
       throw new GeminiError(`gemini http ${res.status}${detail ? ' ' + detail : ''}`, res.status);
     }
     return await res.json();
