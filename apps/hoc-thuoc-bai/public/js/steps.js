@@ -44,8 +44,9 @@ function printOnly(id) {
 
 /* ---------- ② Mindmap ---------- */
 function mdFromMindmap(m) {
-  const line = (n, d) => `${'#'.repeat(Math.min(d, 6))} ${n.emoji ? n.emoji + ' ' : ''}${n.text}\n` + (n.children || []).map((c) => line(c, d + 1)).join('');
-  return `# ${m.root}\n` + m.children.map((c) => line(c, 2)).join('');
+  // markmap hiển thị cả HTML trong markdown, nên escape chữ trước khi dựng sơ đồ.
+  const line = (n, d) => `${'#'.repeat(Math.min(d, 6))} ${n.emoji ? esc(n.emoji) + ' ' : ''}${esc(n.text)}\n` + (n.children || []).map((c) => line(c, d + 1)).join('');
+  return `# ${esc(m.root)}\n` + m.children.map((c) => line(c, 2)).join('');
 }
 function listFromMindmap(m) {
   const li = (n) => `<li>${n.emoji ? esc(n.emoji) + ' ' : ''}${esc(n.text)}${n.children ? `<ul>${n.children.map(li).join('')}</ul>` : ''}</li>`;

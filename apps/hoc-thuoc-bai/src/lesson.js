@@ -40,7 +40,7 @@ export function chunkText(text, perChunk = 2) {
   return chunks;
 }
 
-const str = (v, max = 300) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '');
+const str = (v, max = 300) => (typeof v === 'string' ? v.replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, max) : '');
 const arr = (v) => (Array.isArray(v) ? v : []);
 const firstEmoji = (v, d) => {
   const s = str(v, 16);

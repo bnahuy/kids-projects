@@ -28,7 +28,10 @@ export function importJson(str) {
   const data = JSON.parse(str);
   if (data?.app !== 'hoc-thuoc-bai' || !Array.isArray(data.items)) throw new Error('bad file');
   const have = new Set(loadAll().map((x) => x.id));
-  const add = data.items.filter((x) => x?.id && x?.lesson?.chunks && !have.has(x.id));
+  // Chỉ nhận id chữ thường + số và hộp 1..5, để file sao lưu lạ không chèn được HTML vào trang.
+  const add = data.items
+    .filter((x) => typeof x?.id === 'string' && /^[a-z0-9]{1,24}$/.test(x.id) && Array.isArray(x?.lesson?.chunks) && !have.has(x.id))
+    .map((x) => ({ ...x, box: Math.min(5, Math.max(1, Number.parseInt(x.box, 10) || 1)) }));
   saveAll([...add, ...loadAll()]);
   return add.length;
 }

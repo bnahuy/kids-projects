@@ -41,8 +41,8 @@ function home() {
     <section class="panel">
       <h2>📚 Bài của con</h2>
       ${items.length ? `<ul class="lessons">${items.map((it) => `
-        <li><a href="#/lesson/${it.id}"><span class="le">${esc(it.emoji || '📖')}</span><span><b>${esc(it.title)}</b><br><small>${esc(it.subject || '')} · hộp ${it.box}/5 · ${isDue(it) ? '<em class="due">đến hạn ôn</em>' : `ôn sau ${daysUntilDue(it)} ngày`}</small></span></a>
-        <button class="x" data-del="${it.id}" aria-label="Xoá bài">🗑</button></li>`).join('')}</ul>` : '<p class="muted">Chưa có bài nào. Tạo bài đầu tiên nhé!</p>'}
+        <li><a href="#/lesson/${esc(it.id)}"><span class="le">${esc(it.emoji || '📖')}</span><span><b>${esc(it.title)}</b><br><small>${esc(it.subject || '')} · hộp ${Number(it.box) || 1}/5 · ${isDue(it) ? '<em class="due">đến hạn ôn</em>' : `ôn sau ${daysUntilDue(it)} ngày`}</small></span></a>
+        <button class="x" data-del="${esc(it.id)}" aria-label="Xoá bài">🗑</button></li>`).join('')}</ul>` : '<p class="muted">Chưa có bài nào. Tạo bài đầu tiên nhé!</p>'}
       <div class="row"><button class="btn ghost" id="exp">📤 Xuất</button><label class="btn ghost">📥 Nhập<input id="imp" type="file" accept="application/json,.json" hidden></label></div>
     </section>
     <details class="panel parent"><summary>👨‍👩‍👧 Góc phụ huynh</summary>
@@ -178,7 +178,7 @@ function reviewList() {
   const due = dueItems(loadAll());
   if (!due.length) { location.hash = '#/'; return; }
   app.innerHTML = `<div class="lesson-top"><a href="#/" class="back">⬅ Trang chủ</a><h2>🔔 Hôm nay cần ôn</h2></div>
-    <ul class="lessons panel">${due.map((it) => `<li><a href="#/review/${it.id}"><span class="le">${esc(it.emoji || '📖')}</span><span><b>${esc(it.title)}</b><br><small>hộp ${it.box}/5</small></span></a></li>`).join('')}</ul>`;
+    <ul class="lessons panel">${due.map((it) => `<li><a href="#/review/${esc(it.id)}"><span class="le">${esc(it.emoji || '📖')}</span><span><b>${esc(it.title)}</b><br><small>hộp ${Number(it.box) || 1}/5</small></span></a></li>`).join('')}</ul>`;
 }
 
 function route() {
