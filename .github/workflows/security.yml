@@ -1,0 +1,71 @@
+name: security
+
+# Quét bảo mật cho mọi app trong apps/:
+# - lộ API key (gitleaks, cả lịch sử git)
+# - lỗi code (Semgrep): chỉ chặn lỗi MỚI so với commit trước, vì các chỗ innerHTML cũ đã được đọc lại và có escape
+# - thư viện có lỗ hổng (npm audit mức high, OSV-Scanner)
+# Chạy khi push/PR và sáng thứ Hai hằng tuần (có CVE mới cũng biết).
+# Muốn chặn deploy hẳn: bật "Require status checks to pass" cho nhánh main (Cloudflare Workers Builds deploy từ main).
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "23 1 * * 1"   # thứ Hai 8:23 giờ Việt Nam
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  secrets:
+    name: Lộ API key (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-go@v5
+        with: { go-version: stable, cache: false }
+      - run: go install github.com/zricethezav/gitleaks/v8@v8.30.1
+      - name: gitleaks (cả lịch sử git)
+        run: ~/go/bin/gitleaks git . --redact --no-banner --exit-code 1
+
+  sast:
+    name: Lỗi code (Semgrep)
+    runs-on: ubuntu-latest
+    container: semgrep/semgrep:1.190.0
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: semgrep
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          ARGS="--config p/javascript --config p/secrets --config p/xss --metrics=off --exclude tests apps"
+          if [ -n "$BASE" ] && [ "$BASE" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            semgrep scan $ARGS --severity ERROR --error --baseline-commit "$BASE"
+          else
+            semgrep scan $ARGS   # chạy định kỳ: chỉ báo cáo
+          fi
+
+  deps:
+    name: Thư viện có lỗ hổng
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: npm audit (mức high trở lên)
+        run: |
+          for d in apps/*/; do
+            if [ -f "$d/package-lock.json" ]; then
+              echo "== $d"; (cd "$d" && npm audit --audit-level=high)
+            fi
+          done
+      - uses: actions/setup-go@v5
+        with: { go-version: stable, cache: false }
+      - name: OSV-Scanner
+        run: |
+          go install github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.8.1
+          ~/go/bin/osv-scanner scan source -r .

@@ -49,6 +49,24 @@ async function sha256(s) {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+export const PLAN_LIMITS = { perIpHour: 30, daily: 300 };
+async function planQuotaOk(request, env, now = Date.now()) {
+  const kv = env.IMAGES;
+  const read = async (k) => Number.parseInt((await kv.get(k)) || '0', 10) || 0;
+  const ip = request.headers.get('cf-connecting-ip') || 'anon';
+  const day = new Date(now + 7 * 3600e3).toISOString().slice(0, 10);
+  const ipKey = `rlplan:${await sha256(ip)}:${Math.floor(now / 3600e3)}`;
+  const dayKey = `quota:plan:${day}`;
+  const [ipUsed, dayUsed] = await Promise.all([read(ipKey), read(dayKey)]);
+  const dayCap = Math.max(1, Number.parseInt(env.PLAN_DAILY_CAP, 10) || PLAN_LIMITS.daily);
+  if (ipUsed >= PLAN_LIMITS.perIpHour || dayUsed >= dayCap) return false;
+  await Promise.all([
+    kv.put(ipKey, String(ipUsed + 1), { expirationTtl: 3700 }),
+    kv.put(dayKey, String(dayUsed + 1), { expirationTtl: 2 * 86400 }),
+  ]);
+  return true;
+}
+
 async function askAI(env, text) {
   if (!env.AI) throw new Error('no AI binding');
   const model = env.AI_MODEL || DEFAULT_MODEL;
@@ -84,6 +102,10 @@ export async function handlePlan(request, env, ctx) {
   if (env.AI) {
     const gate = await gateAi(request, env);
     if (gate.res) return gate.res;
+    // Giới hạn gọi AI: theo IP mỗi giờ và trần cả web mỗi ngày. Hết lượt thì dùng bản lập theo từ khóa (không tốn AI).
+    if (env.IMAGES && !(await planQuotaOk(request, env))) {
+      return json({ plan: { ...planFromText(text), source: 'keyword', note: 'quota' } });
+    }
   }
   let plan;
   try {

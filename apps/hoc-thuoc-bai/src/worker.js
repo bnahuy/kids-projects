@@ -13,6 +13,7 @@ export const json = (obj, status = 200, extra = {}) =>
 export const vnDate = (now = Date.now()) => new Date(now + 7 * 3600e3).toISOString().slice(0, 10);
 
 const cap = (env) => Math.max(1, Number.parseInt(env.DAILY_CAP, 10) || 120);
+const ocrCap = (env) => Math.max(1, Number.parseInt(env.OCR_DAILY_CAP, 10) || 120);
 
 async function getCount(kv, key) {
   const v = await kv.get(key);
@@ -91,6 +92,13 @@ export async function handleOcr(request, env, now = Date.now()) {
   const gate = await gateAi(request, env);
   if (gate.res) return gate.res;
   if (!(await rateLimitOk(request, env, now))) return tooMany('Con đọc ảnh nhiều quá rồi, nghỉ chút nhé.');
+  // Trần lượt đọc ảnh mỗi ngày cho cả web, để không dùng hết Workers AI miễn phí của cả tài khoản.
+  const okey = `ocrquota:${vnDate(now)}`;
+  if (env.CACHE) {
+    const used = await getCount(env.CACHE, okey);
+    if (used >= ocrCap(env)) return tooMany('Hôm nay web đã đọc đủ số ảnh miễn phí rồi. Mai con quay lại nhé!');
+    await env.CACHE.put(okey, String(used + 1), { expirationTtl: 2 * 86400 });
+  }
   try {
     const res = await env.AI.run(env.VISION_MODEL, {
       messages: [{ role: 'user', content: [
