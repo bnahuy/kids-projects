@@ -34,3 +34,8 @@ CI (`.github/workflows/hoc-thuoc-bai.yml`) chỉ test và `wrangler deploy --dry
 
 ## Thư viện CDN (nạp khi cần, lỗi thì có dự phòng)
 Tesseract.js, markmap (d3 + markmap-lib + markmap-view), html-to-image, Turnstile.
+
+## Số phiên bản và tự tải lại
+- Binding `version_metadata` tên `CF_VERSION` trong `wrangler.jsonc`: mỗi lần deploy, số phiên bản (năm.tháng.ngày-giờphút, giờ VN) tự đổi.
+- `/__version` trả `{v, id, at}`; `/__v.js` (nạp ở cuối `public/index.html`) hiện số phiên bản và tự tải lại trang khi có bản mới. Đang gõ dở thì chỉ hiện nút Tải lại.
+- Trang Quản lý app đọc `/__version` để hiện phiên bản của app này.

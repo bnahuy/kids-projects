@@ -3,8 +3,10 @@
   "name": "hoc-thuoc-bai",
   "main": "src/worker.js",
   "compatibility_date": "2025-09-01",
-  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*", "/__version", "/__v.js"] },
   "ai": { "binding": "AI" },
+  // Số phiên bản tự tăng mỗi lần deploy (src/version.js đọc id và thời gian của bản đang chạy).
+  "version_metadata": { "binding": "CF_VERSION" },
   // TODO_KV_ID: thay bằng id thật (npx wrangler kv namespace create CACHE) trước khi deploy.
   // Khi chạy `wrangler deploy --dry-run` cục bộ có thể tạm dùng chuỗi 32 ký tự hex bất kỳ.
   "kv_namespaces": [{ "binding": "CACHE", "id": "ab866ad4dae3439dacc90c7c45c99051" }],
