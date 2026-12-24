@@ -1,6 +1,7 @@
 import { MAX_TEXT, normalizeText, sha256, generateLesson, isQuotaError } from './lesson.js';
 import { gateAi, handleSession, handleConfig } from './session.js';
 import { ipHash } from './session.js';
+import { versionResponse } from './version.js';
 
 const CACHE_TTL = 90 * 86400;
 const RATE_LIMIT = 10; // bài mới / giờ / IP
@@ -120,6 +121,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const p = url.pathname;
+    if ((p === '/__version' || p === '/__v.js') && request.method === 'GET') return versionResponse(env, p);
     if (p === '/api/lesson') return request.method === 'POST' ? handleLesson(request, env) : json({ error: 'Dùng POST' }, 405, { allow: 'POST' });
     if (p === '/api/ocr') return request.method === 'POST' ? handleOcr(request, env) : json({ error: 'Dùng POST' }, 405, { allow: 'POST' });
     if (p === '/api/session') return handleSession(request, env);
