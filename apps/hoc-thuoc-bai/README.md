@@ -7,8 +7,12 @@ https://hoc-thuoc-bai.bnahuy.workers.dev
 ## 5 bước
 1. **Hiểu bài**: infographic (in A4 ngang / lưu ảnh).
 2. **Sơ đồ tư duy**: markmap (có dạng danh sách dự phòng).
-3. **Học thuộc lòng**: ẩn chữ dần theo 5 mức, từng đoạn → ghép đoạn → cả bài; đọc mẫu 🔊, đọc to 🎤 (nếu trình duyệt hỗ trợ).
-4. **Tự kiểm tra**: thẻ nhớ, điền từ, trắc nghiệm xen kẽ; câu sai quay lại cuối lượt.
+3. **Học thuộc lòng**: 2 chế độ.
+   - 🪜 Học theo bậc: ẩn chữ dần theo 5 mức, từng đoạn → ghép đoạn → cả bài; đọc mẫu 🔊, đọc to 🎤 (nếu trình duyệt hỗ trợ).
+   - 🙈 Tự che dần: chọn cả bài hoặc từng đoạn, mỗi lần bấm "Che thêm" ẩn thêm 20% số chữ (chữ đã che giữ nguyên), chạm ô để hé chữ, có Bớt che / Hé hết / Che chỗ khác (`coverOrder`, `coveredSet` trong `public/js/mask.js`).
+4. **Tự kiểm tra**: 2 chế độ.
+   - 🔀 Trộn cả 3 kiểu: thẻ nhớ, điền từ, trắc nghiệm (AI tạo) xen kẽ; câu sai quay lại cuối lượt.
+   - ❓ Câu đố 5 câu: tạo ngay trên máy bằng quy tắc (`public/js/quiz.js`, không gọi AI, không gửi gì đi): che một cụm trong câu nguyên văn (số, tên riêng, từ khoá, cụm 2 tiếng), 4 đáp án gồm đáp án đúng và 3 cụm cùng loại lấy từ chính bài (năm nhiễu bằng năm, số đo bằng số gần giống). Chọn sai thì hiện đoạn bài có đáp án, tô vàng chỗ đúng. Có nút làm bộ câu khác.
 5. **Mẹo nhớ & tự giải thích**.
 
 Ôn cách quãng Leitner (1, 3, 7, 14, 30 ngày) lưu trong `localStorage`, có xuất/nhập JSON để chuyển máy. Không đăng nhập, không lưu ảnh trên máy chủ.
