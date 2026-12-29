@@ -98,3 +98,12 @@ textarea{resize:vertical;margin:6px 0}
 .source{margin-top:.8rem;padding:.7rem .9rem;border-radius:12px;background:#fff8e1;border:2px dashed #ffcc80}
 .source p{margin:.3rem 0 .5rem;line-height:1.7}
 .source mark{background:#ffe082;border-radius:4px;padding:0 .15em;font-weight:700}
+
+/* Sơ đồ màu (SVG vẽ trên máy) */
+.mm-scroll{overflow:auto;min-height:0;padding:8px;-webkit-overflow-scrolling:touch;background:#fff}
+.mm-scroll svg{display:block;margin:0 auto}
+.mm-scroll.fit svg{width:100%;height:auto}
+.mm-node.tap{cursor:pointer}
+.mm-node.tap:focus{outline:none}
+.mm-node.tap:focus rect{stroke:#311b92;stroke-width:3}
+@media print{.modes,.phase,.small-done{display:none!important}.mm-scroll{overflow:visible}.mm-scroll svg{width:100%;height:auto}}

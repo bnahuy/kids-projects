@@ -6,7 +6,9 @@ https://hoc-thuoc-bai.bnahuy.workers.dev
 
 ## 5 bước
 1. **Hiểu bài**: infographic (in A4 ngang / lưu ảnh).
-2. **Sơ đồ tư duy**: markmap (có dạng danh sách dự phòng).
+2. **Sơ đồ tư duy**: 2 chế độ.
+   - 🌈 Sơ đồ màu (mặc định): SVG vẽ ngay trên máy (`public/js/mindmap.js`, không nạp thư viện ngoài, không gọi AI), gốc ở giữa, nhánh chia hai bên, mỗi nhánh một màu; chạm nhánh để ẩn/hiện ý nhỏ, nút Thu gọn/Mở hết, Vừa khung/Phóng to, In. Chế độ "🙈 Đố nhớ" che chữ các ô (trừ gốc), con nói ý rồi chạm để xem.
+   - 🗺️ Sơ đồ kéo thả: markmap (có dạng danh sách dự phòng).
 3. **Học thuộc lòng**: 2 chế độ.
    - 🪜 Học theo bậc: ẩn chữ dần theo 5 mức, từng đoạn → ghép đoạn → cả bài; đọc mẫu 🔊, đọc to 🎤 (nếu trình duyệt hỗ trợ).
    - 🙈 Tự che dần: chọn cả bài hoặc từng đoạn, mỗi lần bấm "Che thêm" ẩn thêm 20% số chữ (chữ đã che giữ nguyên), chạm ô để hé chữ, có Bớt che / Hé hết / Che chỗ khác (`coverOrder`, `coveredSet` trong `public/js/mask.js`).

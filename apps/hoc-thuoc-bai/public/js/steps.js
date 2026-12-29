@@ -1,6 +1,7 @@
 import { esc, $, shuffle, loadScript, toast, speak } from './util.js';
 import { maskText, initialsLine, compareSpeech, sameAnswer, normWord, tokenize, coveredSet, coverSteps } from './mask.js';
 import { buildQuiz } from './quiz.js';
+import { layoutMindmap, mindmapSvg } from './mindmap.js';
 
 const COLORS = ['c1', 'c2', 'c3', 'c4', 'c5', 'c6'];
 
@@ -54,7 +55,49 @@ function listFromMindmap(m) {
   return `<div class="mm-list" id="mmlist"><h3>🧠 ${esc(m.root)}</h3><ul>${m.children.map(li).join('')}</ul></div>`;
 }
 
-export async function step2(el, { lesson }) {
+export function step2(el, ctx) {
+  modeTabs(el, [['🌈 Sơ đồ màu', (box) => colorMap(box, ctx)], ['🗺️ Sơ đồ kéo thả', (box) => markmapView(box, ctx)]]);
+}
+
+/* Sơ đồ màu: vẽ SVG ngay trên máy từ sơ đồ của bài, bấm nhánh để ẩn/hiện, chế độ "Đố nhớ" che chữ để con tự nhớ. */
+export function colorMap(el, { lesson }) {
+  const m = lesson.mindmap;
+  let collapsed = new Set(), quiz = false, revealed = new Set(), fit = false;
+  const branchIds = () => layoutMindmap(m).nodes.filter((n) => n.depth >= 1 && n.kids.length).map((n) => n.id);
+  function draw(keepScroll) {
+    const lay = layoutMindmap(m, collapsed);
+    const wrap = $('#mmc', el);
+    const sx = wrap ? wrap.scrollLeft : null, sy = wrap ? wrap.scrollTop : null;
+    const hidden = lay.nodes.filter((n) => n.depth > 0).length;
+    // nosemgrep -- chữ trong SVG đã esc() trong mindmapSvg
+    el.innerHTML = `
+      <p class="why">💡 ${quiz ? 'Mỗi ô ❓ là một ý trong bài. Con nói ý đó trước, rồi chạm để xem mình nhớ đúng không!' : 'Mỗi nhánh một màu là một ý chính. Chạm vào nhánh để ẩn hoặc hiện các ý nhỏ bên trong.'}</p>
+      <div class="row tools"><button class="btn ${quiz ? 'go' : 'ghost'}" id="mmquiz">${quiz ? '👀 Hiện hết chữ' : '🙈 Đố nhớ'}</button><button class="btn ghost" id="mmfold">${collapsed.size ? '🌳 Mở hết nhánh' : '🌱 Thu gọn nhánh'}</button><button class="btn ghost" id="mmfit">${fit ? '🔎 Phóng to' : '🔍 Vừa khung'}</button><button class="btn ghost" id="mmprint">🖨 In</button></div>
+      ${quiz ? `<p class="phase">Con đã mở ${revealed.size}/${hidden} ô</p>` : ''}
+      <div id="mmc" class="mm-wrap mm-scroll ${fit ? 'fit' : ''}">${mindmapSvg(lay, { quiz, revealed })}</div>
+      ${quiz && revealed.size >= hidden && hidden ? '<div class="done small-done">🎉 Con đã nhớ lại cả sơ đồ. Giỏi quá!</div>' : ''}`;
+    const c = $('#mmc', el);
+    if (keepScroll && sx != null) { c.scrollLeft = sx; c.scrollTop = sy; }
+    else if (!fit) { c.scrollLeft = Math.max(0, (c.scrollWidth - c.clientWidth) / 2); }
+    el.querySelectorAll('.mm-node.tap').forEach((g) => {
+      const act = () => {
+        const id = g.dataset.id;
+        if (g.dataset.act === 'reveal') { revealed.has(id) ? revealed.delete(id) : revealed.add(id); }
+        else if (g.dataset.act === 'toggle') { collapsed.has(id) ? collapsed.delete(id) : collapsed.add(id); }
+        draw(true);
+      };
+      g.addEventListener('click', act);
+      g.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act(); } });
+    });
+    $('#mmquiz', el).onclick = () => { quiz = !quiz; revealed = new Set(); if (quiz) collapsed = new Set(); draw(true); };
+    $('#mmfold', el).onclick = () => { collapsed = collapsed.size ? new Set() : new Set(branchIds()); draw(false); };
+    $('#mmfit', el).onclick = () => { fit = !fit; draw(false); };
+    $('#mmprint', el).onclick = () => printOnly('mmc');
+  }
+  draw(false);
+}
+
+async function markmapView(el, { lesson }) {
   const m = lesson.mindmap;
   el.innerHTML = `
     <p class="why">💡 Sơ đồ tư duy cho con thấy các ý nối với nhau như cái cây – dễ nhớ hơn đọc chữ.</p>
@@ -94,7 +137,7 @@ const SR = () => window.SpeechRecognition || window.webkitSpeechRecognition;
 
 /** Hai cách học trong một bước: hàng nút chọn chế độ + khung nội dung. */
 function modeTabs(el, modes, start = 0) {
-  el.innerHTML = `<div class="modes" role="tablist">${modes.map((m, i) => `<button role="tab" data-m="${i}" class="${i === start ? 'on' : ''}">${esc(m[0])}</button>`).join('')}</div><div class="mode-box"></div>`; // nosemgrep: javascript.browser.security.insecure-document-method.insecure-document-method, javascript.browser.security.insecure-innerhtml.insecure-innerhtml -- mọi chữ từ bài đều qua esc()/markAnswer()
+  el.innerHTML = `<div class="modes" role="tablist">${modes.map((m, i) => `<button role="tab" data-m="${i}" class="${i === start ? 'on' : ''}">${esc(m[0])}</button>`).join('')}</div><div class="mode-box"></div>`; // nosemgrep -- mọi chữ từ bài đều qua esc()/markAnswer()
   const box = $('.mode-box', el);
   const open = (i) => {
     el.querySelectorAll('.modes button').forEach((b) => b.classList.toggle('on', +b.dataset.m === i));
@@ -121,7 +164,8 @@ export function coverPractice(el, { lesson }) {
     const hidden = coveredSet(text, step, seed);
     const words = toks.filter((t) => normWord(t.raw)).length;
     const pct = words ? Math.round((hidden.size / words) * 100) : 0;
-    el.innerHTML = ` // nosemgrep: javascript.browser.security.insecure-document-method.insecure-document-method, javascript.browser.security.insecure-innerhtml.insecure-innerhtml -- mọi chữ từ bài đều qua esc()/markAnswer()
+    // nosemgrep -- mọi chữ từ bài đều qua esc()/markAnswer()
+    el.innerHTML = `
       <p class="why">💡 Mỗi lần che thêm vài chữ, con đọc lại cả đoạn. Nhớ ra chữ bị che là con đang tự kiểm tra mình đó!</p>
       ${parts.length > 1 ? `<div class="row parts">${parts.map((p, i) => `<button class="btn ghost small-btn ${i === part ? 'on' : ''}" data-p="${i}">${esc(p[0])}</button>`).join('')}</div>` : ''}
       <div class="cover-meter"><span style="width:${pct}%"></span></div>
@@ -177,7 +221,7 @@ function ladder(el, { lesson, review, onDone }) {
     if (level === 0) actions = `<button class="btn go" id="next">Con đọc xong rồi ➜</button>`;
     else if (level === 4 && !peek) actions = `<button class="btn go" id="peek">👀 Xem lại</button>`;
     else actions = `<div class="row"><button class="btn good" id="right">✅ Đúng hết</button><button class="btn warn" id="wrong">🔁 Sai vài chỗ</button></div>`;
-    el.innerHTML = ` // nosemgrep: javascript.browser.security.insecure-document-method.insecure-document-method, javascript.browser.security.insecure-innerhtml.insecure-innerhtml -- mọi chữ từ bài đều qua esc()/markAnswer()
+    el.innerHTML = `
       <p class="why">💡 Học thuộc từng đoạn nhỏ, che dần chữ: mỗi lần cố nhớ là não nhớ chắc hơn.</p>
       <div class="progress"><span style="width:${Math.round((doneCount() / total) * 100)}%"></span></div>
       <p class="phase">${esc(ph.name)} · đoạn ${u + 1}/${ph.units.length}</p>
@@ -241,14 +285,15 @@ export function quickQuiz(el, { lesson, onDone }) {
     if (!qs.length) { el.innerHTML = '<p class="muted">Bài ngắn quá nên chưa tạo được câu đố. Con thử kiểu "Trộn cả 3 kiểu" nhé.</p>'; return; }
     if (n >= qs.length) {
       const score = right / qs.length;
-      el.innerHTML = `<div class="done"><div class="big-emoji">${score >= 0.8 ? '🏆' : score >= 0.5 ? '👍' : '💪'}</div><h2>Con đúng ${right}/${qs.length} câu</h2><p class="stars">${'⭐'.repeat(right) || '—'}</p><p>${score >= 0.8 ? 'Tuyệt vời, con nhớ bài rất chắc!' : 'Con đọc lại các đoạn vừa sai rồi làm bộ khác nhé.'}</p><button class="btn go" id="again">🔁 Làm bộ câu khác</button></div>`; // nosemgrep: javascript.browser.security.insecure-document-method.insecure-document-method, javascript.browser.security.insecure-innerhtml.insecure-innerhtml -- mọi chữ từ bài đều qua esc()/markAnswer()
+      el.innerHTML = `<div class="done"><div class="big-emoji">${score >= 0.8 ? '🏆' : score >= 0.5 ? '👍' : '💪'}</div><h2>Con đúng ${right}/${qs.length} câu</h2><p class="stars">${'⭐'.repeat(right) || '—'}</p><p>${score >= 0.8 ? 'Tuyệt vời, con nhớ bài rất chắc!' : 'Con đọc lại các đoạn vừa sai rồi làm bộ khác nhé.'}</p><button class="btn go" id="again">🔁 Làm bộ câu khác</button></div>`; // nosemgrep -- mọi chữ từ bài đều qua esc()/markAnswer()
       $('#again', el).onclick = start;
       onDone?.(score);
       return;
     }
     const q = qs[n];
     const letters = ['A', 'B', 'C', 'D'];
-    el.innerHTML = ` // nosemgrep: javascript.browser.security.insecure-document-method.insecure-document-method, javascript.browser.security.insecure-innerhtml.insecure-innerhtml -- mọi chữ từ bài đều qua esc()/markAnswer()
+    // nosemgrep -- mọi chữ từ bài đều qua esc()/markAnswer()
+    el.innerHTML = `
       <p class="why">💡 Câu hỏi lấy từ chính bài của con. Chọn sai cũng không sao, con sẽ thấy câu trả lời nằm ở đoạn nào.</p>
       <div class="progress"><span style="width:${Math.round((n / qs.length) * 100)}%"></span></div>
       <p class="phase">Câu ${n + 1} trên ${qs.length} · ⭐ ${right}</p>
@@ -264,7 +309,7 @@ export function quickQuiz(el, { lesson, onDone }) {
         el.querySelectorAll('.choices button').forEach((x) => { x.disabled = true; if (+x.dataset.i === q.answer) x.classList.add('right'); });
         $('.blank', el).textContent = q.choices[q.answer];
         $('.blank', el).classList.add(ok ? 'right' : 'wrong');
-        if (ok) { right++; $('#fb', el).innerHTML = `<span class="praise">${['Giỏi lắm! 🎉', 'Chính xác! 👏', 'Siêu quá! 🌟'][Math.floor(Math.random() * 3)]}</span>`; } // nosemgrep: javascript.browser.security.insecure-document-method.insecure-document-method, javascript.browser.security.insecure-innerhtml.insecure-innerhtml -- mọi chữ từ bài đều qua esc()/markAnswer()
+        if (ok) { right++; $('#fb', el).innerHTML = `<span class="praise">${['Giỏi lắm! 🎉', 'Chính xác! 👏', 'Siêu quá! 🌟'][Math.floor(Math.random() * 3)]}</span>`; } // nosemgrep -- mọi chữ từ bài đều qua esc()/markAnswer()
         else { b.classList.add('wrong'); $('#src', el).hidden = false; $('#fb', el).innerHTML = '<span class="oops">Chưa đúng. Con đọc lại đoạn bài ở trên nhé 💪</span>'; }
         $('#nx', el).hidden = false;
       };
