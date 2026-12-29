@@ -84,3 +84,26 @@ textarea{resize:vertical;margin:6px 0}
   .mm-svg{height:170mm}
   *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
+
+/* Chế độ trong một bước (Học theo bậc / Tự che dần, Trộn / Câu đố 5 câu) */
+.modes{display:flex;gap:.4rem;margin:.2rem 0 .8rem;flex-wrap:wrap}
+.modes button{flex:1;min-width:9rem;border:2px solid #d9ccff;background:#fff;color:#4a2fa8;border-radius:999px;padding:.55rem .8rem;font:inherit;font-weight:700;cursor:pointer}
+.modes button.on{background:#7c4dff;border-color:#7c4dff;color:#fff}
+.parts{flex-wrap:wrap;gap:.35rem}
+.parts .small-btn{padding:.35rem .7rem;font-size:.95rem}
+.parts .small-btn.on{background:#ede7ff;border-color:#7c4dff}
+.cover-meter{height:10px;border-radius:999px;background:#eee;overflow:hidden;margin:.4rem 0}
+.cover-meter span{display:block;height:100%;background:linear-gradient(90deg,#ffb74d,#7c4dff);transition:width .3s}
+.small-done{padding:.8rem;font-size:1.05rem}
+.source{margin-top:.8rem;padding:.7rem .9rem;border-radius:12px;background:#fff8e1;border:2px dashed #ffcc80}
+.source p{margin:.3rem 0 .5rem;line-height:1.7}
+.source mark{background:#ffe082;border-radius:4px;padding:0 .15em;font-weight:700}
+
+/* Sơ đồ màu (SVG vẽ trên máy) */
+.mm-scroll{overflow:auto;min-height:0;padding:8px;-webkit-overflow-scrolling:touch;background:#fff}
+.mm-scroll svg{display:block;margin:0 auto}
+.mm-scroll.fit svg{width:100%;height:auto}
+.mm-node.tap{cursor:pointer}
+.mm-node.tap:focus{outline:none}
+.mm-node.tap:focus rect{stroke:#311b92;stroke-width:3}
+@media print{.modes,.phase,.small-done{display:none!important}.mm-scroll{overflow:visible}.mm-scroll svg{width:100%;height:auto}}

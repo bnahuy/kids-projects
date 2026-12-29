@@ -1,5 +1,7 @@
 import { esc, $, shuffle, loadScript, toast, speak } from './util.js';
-import { maskText, initialsLine, compareSpeech, sameAnswer, normWord } from './mask.js';
+import { maskText, initialsLine, compareSpeech, sameAnswer, normWord, tokenize, coveredSet, coverSteps } from './mask.js';
+import { buildQuiz } from './quiz.js';
+import { layoutMindmap, mindmapSvg } from './mindmap.js';
 
 const COLORS = ['c1', 'c2', 'c3', 'c4', 'c5', 'c6'];
 
@@ -53,7 +55,49 @@ function listFromMindmap(m) {
   return `<div class="mm-list" id="mmlist"><h3>🧠 ${esc(m.root)}</h3><ul>${m.children.map(li).join('')}</ul></div>`;
 }
 
-export async function step2(el, { lesson }) {
+export function step2(el, ctx) {
+  modeTabs(el, [['🌈 Sơ đồ màu', (box) => colorMap(box, ctx)], ['🗺️ Sơ đồ kéo thả', (box) => markmapView(box, ctx)]]);
+}
+
+/* Sơ đồ màu: vẽ SVG ngay trên máy từ sơ đồ của bài, bấm nhánh để ẩn/hiện, chế độ "Đố nhớ" che chữ để con tự nhớ. */
+export function colorMap(el, { lesson }) {
+  const m = lesson.mindmap;
+  let collapsed = new Set(), quiz = false, revealed = new Set(), fit = false;
+  const branchIds = () => layoutMindmap(m).nodes.filter((n) => n.depth >= 1 && n.kids.length).map((n) => n.id);
+  function draw(keepScroll) {
+    const lay = layoutMindmap(m, collapsed);
+    const wrap = $('#mmc', el);
+    const sx = wrap ? wrap.scrollLeft : null, sy = wrap ? wrap.scrollTop : null;
+    const hidden = lay.nodes.filter((n) => n.depth > 0).length;
+    // nosemgrep -- chữ trong SVG đã esc() trong mindmapSvg
+    el.innerHTML = `
+      <p class="why">💡 ${quiz ? 'Mỗi ô ❓ là một ý trong bài. Con nói ý đó trước, rồi chạm để xem mình nhớ đúng không!' : 'Mỗi nhánh một màu là một ý chính. Chạm vào nhánh để ẩn hoặc hiện các ý nhỏ bên trong.'}</p>
+      <div class="row tools"><button class="btn ${quiz ? 'go' : 'ghost'}" id="mmquiz">${quiz ? '👀 Hiện hết chữ' : '🙈 Đố nhớ'}</button><button class="btn ghost" id="mmfold">${collapsed.size ? '🌳 Mở hết nhánh' : '🌱 Thu gọn nhánh'}</button><button class="btn ghost" id="mmfit">${fit ? '🔎 Phóng to' : '🔍 Vừa khung'}</button><button class="btn ghost" id="mmprint">🖨 In</button></div>
+      ${quiz ? `<p class="phase">Con đã mở ${revealed.size}/${hidden} ô</p>` : ''}
+      <div id="mmc" class="mm-wrap mm-scroll ${fit ? 'fit' : ''}">${mindmapSvg(lay, { quiz, revealed })}</div>
+      ${quiz && revealed.size >= hidden && hidden ? '<div class="done small-done">🎉 Con đã nhớ lại cả sơ đồ. Giỏi quá!</div>' : ''}`;
+    const c = $('#mmc', el);
+    if (keepScroll && sx != null) { c.scrollLeft = sx; c.scrollTop = sy; }
+    else if (!fit) { c.scrollLeft = Math.max(0, (c.scrollWidth - c.clientWidth) / 2); }
+    el.querySelectorAll('.mm-node.tap').forEach((g) => {
+      const act = () => {
+        const id = g.dataset.id;
+        if (g.dataset.act === 'reveal') { revealed.has(id) ? revealed.delete(id) : revealed.add(id); }
+        else if (g.dataset.act === 'toggle') { collapsed.has(id) ? collapsed.delete(id) : collapsed.add(id); }
+        draw(true);
+      };
+      g.addEventListener('click', act);
+      g.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act(); } });
+    });
+    $('#mmquiz', el).onclick = () => { quiz = !quiz; revealed = new Set(); if (quiz) collapsed = new Set(); draw(true); };
+    $('#mmfold', el).onclick = () => { collapsed = collapsed.size ? new Set() : new Set(branchIds()); draw(false); };
+    $('#mmfit', el).onclick = () => { fit = !fit; draw(false); };
+    $('#mmprint', el).onclick = () => printOnly('mmc');
+  }
+  draw(false);
+}
+
+async function markmapView(el, { lesson }) {
   const m = lesson.mindmap;
   el.innerHTML = `
     <p class="why">💡 Sơ đồ tư duy cho con thấy các ý nối với nhau như cái cây – dễ nhớ hơn đọc chữ.</p>
@@ -91,7 +135,61 @@ export function buildPhases(chunks, reviewMode = false) {
 
 const SR = () => window.SpeechRecognition || window.webkitSpeechRecognition;
 
-export function step3(el, { lesson, review, onDone }) {
+/** Hai cách học trong một bước: hàng nút chọn chế độ + khung nội dung. */
+function modeTabs(el, modes, start = 0) {
+  el.innerHTML = `<div class="modes" role="tablist">${modes.map((m, i) => `<button role="tab" data-m="${i}" class="${i === start ? 'on' : ''}">${esc(m[0])}</button>`).join('')}</div><div class="mode-box"></div>`; // nosemgrep -- mọi chữ từ bài đều qua esc()/markAnswer()
+  const box = $('.mode-box', el);
+  const open = (i) => {
+    el.querySelectorAll('.modes button').forEach((b) => b.classList.toggle('on', +b.dataset.m === i));
+    window.speechSynthesis?.cancel?.();
+    modes[i][1](box);
+  };
+  el.querySelectorAll('.modes button').forEach((b) => { b.onclick = () => open(+b.dataset.m); });
+  open(start);
+}
+
+export function step3(el, ctx) {
+  if (ctx.review) return ladder(el, ctx);
+  modeTabs(el, [['🪜 Học theo bậc', (box) => ladder(box, ctx)], ['🙈 Tự che dần', (box) => coverPractice(box, ctx)]]);
+}
+
+/* Tự che dần: mỗi lần bấm "Che thêm" ẩn thêm 20% số chữ, chạm vào ô để hé chữ. Chỉ chạy trên máy, không lưu gì. */
+export function coverPractice(el, { lesson }) {
+  const parts = lesson.chunks.length > 1 ? [['Cả bài', lesson.chunks.join(' ')], ...lesson.chunks.map((t, i) => [`Đoạn ${i + 1}`, t])] : [['Cả bài', lesson.chunks.join(' ')]];
+  let part = lesson.chunks.length > 2 ? 1 : 0, step = 0, seed = 1, revealed = new Set();
+  const max = coverSteps();
+  function draw() {
+    const text = parts[part][1];
+    const toks = tokenize(text);
+    const hidden = coveredSet(text, step, seed);
+    const words = toks.filter((t) => normWord(t.raw)).length;
+    const pct = words ? Math.round((hidden.size / words) * 100) : 0;
+    // nosemgrep -- mọi chữ từ bài đều qua esc()/markAnswer()
+    el.innerHTML = `
+      <p class="why">💡 Mỗi lần che thêm vài chữ, con đọc lại cả đoạn. Nhớ ra chữ bị che là con đang tự kiểm tra mình đó!</p>
+      ${parts.length > 1 ? `<div class="row parts">${parts.map((p, i) => `<button class="btn ghost small-btn ${i === part ? 'on' : ''}" data-p="${i}">${esc(p[0])}</button>`).join('')}</div>` : ''}
+      <div class="cover-meter"><span style="width:${pct}%"></span></div>
+      <p class="phase">${step === 0 ? 'Chưa che chữ nào, con đọc cả đoạn trước nhé' : `Đang che ${pct}% số chữ · chạm vào ô để hé chữ`}</p>
+      <div class="text-box">${toks.map((t, i) => {
+        if (!hidden.has(i)) return esc(t.raw) + ' ';
+        const shown = revealed.has(i);
+        return `<button class="gap ${shown ? 'shown' : ''}" data-i="${i}" aria-label="${shown ? 'chữ đã hé, chạm để che lại' : 'chữ bị che, chạm để hé'}">${shown ? esc(t.raw) : '&nbsp;'.repeat(Math.min(8, Math.max(3, Array.from(t.raw).length)))}</button> `;
+      }).join('')}</div>
+      ${step >= max ? '<div class="done small-done">🎉 Che hết rồi! Con đọc thuộc cả đoạn mà không cần nhìn chữ nào. Giỏi quá!</div>' : ''}
+      <div class="row"><button class="btn go" id="more" ${step >= max ? 'disabled' : ''}>🙈 Che thêm</button><button class="btn ghost" id="less" ${step <= 0 ? 'disabled' : ''}>↩ Bớt che</button></div>
+      <div class="row tools"><button class="btn ghost" id="say">🔊 Đọc mẫu</button><button class="btn ghost" id="peekall" ${hidden.size ? '' : 'disabled'}>${revealed.size ? '🙈 Che lại' : '👁 Hé hết'}</button><button class="btn ghost" id="shuffle" ${step ? '' : 'disabled'}>🔀 Che chỗ khác</button></div>`;
+    el.querySelectorAll('[data-p]').forEach((b) => { b.onclick = () => { part = +b.dataset.p; step = 0; revealed = new Set(); draw(); }; });
+    el.querySelectorAll('.gap').forEach((b) => { b.onclick = () => { const i = +b.dataset.i; revealed.has(i) ? revealed.delete(i) : revealed.add(i); draw(); }; });
+    $('#more', el).onclick = () => { step = Math.min(max, step + 1); revealed = new Set(); draw(); };
+    $('#less', el).onclick = () => { step = Math.max(0, step - 1); revealed = new Set(); draw(); };
+    $('#say', el).onclick = () => speak(text);
+    $('#peekall', el).onclick = () => { revealed = revealed.size ? new Set() : new Set(hidden); draw(); };
+    $('#shuffle', el).onclick = () => { seed += 1; revealed = new Set(); draw(); };
+  }
+  draw();
+}
+
+function ladder(el, { lesson, review, onDone }) {
   const kws = lesson.keyIdeas.flatMap((k) => k.keywords);
   const phases = buildPhases(lesson.chunks, review);
   let p = 0, u = 0, li = 0, peek = false, revealed = new Set(), heard = null;
@@ -168,7 +266,61 @@ export function buildDeck(lesson) {
   return out;
 }
 
-export function step4(el, { lesson, onDone }) {
+export function step4(el, ctx) {
+  modeTabs(el, [['🔀 Trộn cả 3 kiểu', (box) => mixedDeck(box, ctx)], ['❓ Câu đố 5 câu', (box) => quickQuiz(box, ctx)]]);
+}
+
+/** Tô đậm đáp án trong đoạn bài (đã escape) để bé thấy câu trả lời nằm ở đâu. */
+export function markAnswer(source, answer) {
+  const s = esc(source), a = esc(answer);
+  const i = a ? s.toLowerCase().indexOf(a.toLowerCase()) : -1;
+  return i < 0 ? s : `${s.slice(0, i)}<mark>${s.slice(i, i + a.length)}</mark>${s.slice(i + a.length)}`;
+}
+
+/* Câu đố 5 câu: tạo từ chính bài bằng quy tắc trên máy (không gọi AI); chọn sai thì hiện lại đoạn bài có đáp án. */
+export function quickQuiz(el, { lesson, onDone }) {
+  let qs = [], n = 0, right = 0;
+  const start = () => { qs = buildQuiz(lesson, { count: 5 }); n = 0; right = 0; draw(); };
+  function draw() {
+    if (!qs.length) { el.innerHTML = '<p class="muted">Bài ngắn quá nên chưa tạo được câu đố. Con thử kiểu "Trộn cả 3 kiểu" nhé.</p>'; return; }
+    if (n >= qs.length) {
+      const score = right / qs.length;
+      el.innerHTML = `<div class="done"><div class="big-emoji">${score >= 0.8 ? '🏆' : score >= 0.5 ? '👍' : '💪'}</div><h2>Con đúng ${right}/${qs.length} câu</h2><p class="stars">${'⭐'.repeat(right) || '—'}</p><p>${score >= 0.8 ? 'Tuyệt vời, con nhớ bài rất chắc!' : 'Con đọc lại các đoạn vừa sai rồi làm bộ khác nhé.'}</p><button class="btn go" id="again">🔁 Làm bộ câu khác</button></div>`; // nosemgrep -- mọi chữ từ bài đều qua esc()/markAnswer()
+      $('#again', el).onclick = start;
+      onDone?.(score);
+      return;
+    }
+    const q = qs[n];
+    const letters = ['A', 'B', 'C', 'D'];
+    // nosemgrep -- mọi chữ từ bài đều qua esc()/markAnswer()
+    el.innerHTML = `
+      <p class="why">💡 Câu hỏi lấy từ chính bài của con. Chọn sai cũng không sao, con sẽ thấy câu trả lời nằm ở đoạn nào.</p>
+      <div class="progress"><span style="width:${Math.round((n / qs.length) * 100)}%"></span></div>
+      <p class="phase">Câu ${n + 1} trên ${qs.length} · ⭐ ${right}</p>
+      <div class="card"><div class="tag">❓ Chọn từ đúng điền vào chỗ trống</div>
+        <p class="cloze">${esc(q.q).replace('___', '<span class="blank">_____</span>')}</p>
+        <div class="choices">${q.choices.map((c, i) => `<button class="btn opt" data-i="${i}"><b>${letters[i]}.</b> ${esc(c)}</button>`).join('')}</div>
+        <div class="source" id="src" hidden><div class="tag">📖 Đoạn bài có câu trả lời</div><p>${markAnswer(q.source, q.choices[q.answer])}</p><button class="btn ghost" id="srcsay">🔊 Đọc đoạn này</button></div>
+      </div>
+      <div id="fb" class="fb"></div><button class="btn go" id="nx" hidden>${n + 1 < qs.length ? 'Câu tiếp ➜' : 'Xem kết quả 🏁'}</button>`;
+    el.querySelectorAll('.choices button').forEach((b) => {
+      b.onclick = () => {
+        const ok = +b.dataset.i === q.answer;
+        el.querySelectorAll('.choices button').forEach((x) => { x.disabled = true; if (+x.dataset.i === q.answer) x.classList.add('right'); });
+        $('.blank', el).textContent = q.choices[q.answer];
+        $('.blank', el).classList.add(ok ? 'right' : 'wrong');
+        if (ok) { right++; $('#fb', el).innerHTML = `<span class="praise">${['Giỏi lắm! 🎉', 'Chính xác! 👏', 'Siêu quá! 🌟'][Math.floor(Math.random() * 3)]}</span>`; } // nosemgrep -- mọi chữ từ bài đều qua esc()/markAnswer()
+        else { b.classList.add('wrong'); $('#src', el).hidden = false; $('#fb', el).innerHTML = '<span class="oops">Chưa đúng. Con đọc lại đoạn bài ở trên nhé 💪</span>'; }
+        $('#nx', el).hidden = false;
+      };
+    });
+    $('#srcsay', el).onclick = () => speak(q.source);
+    $('#nx', el).onclick = () => { n++; draw(); };
+  }
+  start();
+}
+
+function mixedDeck(el, { lesson, onDone }) {
   const deck = buildDeck(lesson);
   const total = deck.length;
   const queue = [...deck];
